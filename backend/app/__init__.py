@@ -1,0 +1,1 @@
+"""StockSentry backend package."""

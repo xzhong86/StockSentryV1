@@ -1,0 +1,187 @@
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import Column
+from sqlalchemy.types import JSON
+from sqlmodel import Field, Relationship, SQLModel
+
+from app.models.base import TimestampMixin, utc_now
+from app.models.enums import (
+    AiStyle,
+    AlertSeverity,
+    AttentionLevel,
+    Market,
+    ReportStatus,
+    ReportType,
+    StrategyStatus,
+    StrategyType,
+    TradeType,
+)
+
+
+class Stock(TimestampMixin, SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    ts_code: str = Field(index=True, unique=True)
+    symbol: str = Field(index=True)
+    name: str
+    market: Market
+    industry: str | None = None
+    area: str | None = None
+    list_date: date | None = None
+    is_active: bool = True
+
+    watchlist_items: list["WatchlistItem"] = Relationship(back_populates="stock")
+    holding: "Holding | None" = Relationship(back_populates="stock")
+
+
+class WatchlistGroup(TimestampMixin, SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(index=True, unique=True)
+    description: str | None = None
+    sort_order: int = 0
+
+    items: list["WatchlistItem"] = Relationship(back_populates="group")
+
+
+class AiAnalysisProfile(TimestampMixin, SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(index=True)
+    scope: str = "global"
+    style: AiStyle = AiStyle.BALANCED
+    focus_areas: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    avoid_areas: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    custom_instruction: str | None = None
+    report_length: str = "standard"
+    advice_level: str = "review_only"
+
+
+class WatchlistItem(TimestampMixin, SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    stock_id: int = Field(foreign_key="stock.id", index=True)
+    group_id: int | None = Field(default=None, foreign_key="watchlistgroup.id")
+    attention_level: AttentionLevel = AttentionLevel.MEDIUM
+    reason: str | None = None
+    tags: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    note: str | None = None
+    ai_profile_id: int | None = Field(default=None, foreign_key="aianalysisprofile.id")
+
+    stock: Stock = Relationship(back_populates="watchlist_items")
+    group: WatchlistGroup | None = Relationship(back_populates="items")
+
+
+class Holding(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    stock_id: int = Field(foreign_key="stock.id", index=True, unique=True)
+    quantity: int = 0
+    average_cost: float = 0
+    current_price: float | None = None
+    market_value: float | None = None
+    profit_loss: float | None = None
+    profit_loss_pct: float | None = None
+    position_note: str | None = None
+    updated_at: datetime = Field(default_factory=utc_now)
+
+    stock: Stock = Relationship(back_populates="holding")
+
+
+class TradeRecord(TimestampMixin, SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    stock_id: int = Field(foreign_key="stock.id", index=True)
+    trade_type: TradeType
+    trade_date: date
+    price: float
+    quantity: int
+    amount: float
+    fee: float = 0
+    reason: str | None = None
+    note: str | None = None
+
+
+class BrokerStrategy(TimestampMixin, SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    stock_id: int = Field(foreign_key="stock.id", index=True)
+    strategy_type: StrategyType
+    status: StrategyStatus = StrategyStatus.ACTIVE
+    trigger_price: float | None = None
+    upper_price: float | None = None
+    lower_price: float | None = None
+    grid_step: float | None = None
+    per_grid_amount: float | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    note: str | None = None
+
+
+class MarketSnapshot(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    stock_id: int = Field(foreign_key="stock.id", index=True)
+    trade_date: date = Field(index=True)
+    open: float | None = None
+    high: float | None = None
+    low: float | None = None
+    close: float | None = None
+    pre_close: float | None = None
+    change: float | None = None
+    pct_chg: float | None = None
+    volume: float | None = None
+    amount: float | None = None
+    source: str
+    fetched_at: datetime = Field(default_factory=utc_now)
+
+
+class NewsItem(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    stock_id: int | None = Field(default=None, foreign_key="stock.id", index=True)
+    title: str
+    summary: str | None = None
+    url: str | None = None
+    source: str
+    published_at: datetime | None = None
+    importance_level: str = "normal"
+    raw_content: str | None = None
+    fetched_at: datetime = Field(default_factory=utc_now)
+
+
+class AlertRule(TimestampMixin, SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    stock_id: int | None = Field(default=None, foreign_key="stock.id", index=True)
+    rule_type: str
+    enabled: bool = True
+    threshold: float | None = None
+    params: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    notify_bark: bool = True
+    notify_email: bool = False
+
+
+class AlertEvent(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    stock_id: int | None = Field(default=None, foreign_key="stock.id", index=True)
+    rule_id: int | None = Field(default=None, foreign_key="alertrule.id")
+    severity: AlertSeverity = AlertSeverity.INFO
+    title: str
+    message: str
+    status: str = "new"
+    event_time: datetime = Field(default_factory=utc_now)
+    raw_context: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+
+
+class Report(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    report_type: ReportType
+    title: str
+    summary: str | None = None
+    content_markdown: str
+    content_html: str | None = None
+    ai_model: str | None = None
+    prompt_profile: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    status: ReportStatus = ReportStatus.COMPLETED
+    generated_at: datetime = Field(default_factory=utc_now)
+    sent_email: bool = False
+    sent_bark: bool = False
+
+
+class SystemSetting(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    key: str = Field(index=True, unique=True)
+    value: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    updated_at: datetime = Field(default_factory=utc_now)

@@ -1,0 +1,30 @@
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_name: str = "StockSentry"
+    api_prefix: str = "/api/v1"
+    database_url: str = "sqlite:///./stocksentry.db"
+
+    tushare_token: str | None = None
+    openai_api_key: str | None = None
+    openai_model: str = "gpt-4.1-mini"
+
+    bark_device_key: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    report_email_to: str | None = None
+
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
