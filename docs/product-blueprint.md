@@ -20,6 +20,8 @@ It does not execute trades in the MVP.
 - Email report delivery
 - Configurable AI analysis profile
 
+For the full current requirement summary, see [requirements.md](requirements.md).
+
 ## First Screens
 
 - Dashboard
