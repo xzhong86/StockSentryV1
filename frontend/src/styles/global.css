@@ -86,6 +86,78 @@ nav {
   overflow: hidden;
 }
 
+.login-page {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px;
+  background: #f6f7f4;
+}
+
+.login-panel {
+  width: min(420px, 100%);
+  border: 1px solid #dfe4da;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 24px;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.login-brand strong,
+.login-brand span {
+  display: block;
+}
+
+.login-brand span {
+  margin-top: 3px;
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.login-title {
+  margin-bottom: 18px;
+  font-size: 22px;
+}
+
+.login-form {
+  display: grid;
+  gap: 12px;
+}
+
+.login-note {
+  margin-top: 14px;
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.sidebar-user {
+  display: grid;
+  gap: 8px;
+  margin-top: 24px;
+  border-top: 1px solid #2f4137;
+  padding-top: 16px;
+}
+
+.sidebar-user span {
+  color: #dce3dc;
+  font-size: 13px;
+}
+
+.sidebar-user button {
+  min-height: 34px;
+  border: 1px solid #42564a;
+  border-radius: 7px;
+  background: transparent;
+  color: #f5f6ef;
+  cursor: pointer;
+}
+
 .page-header {
   display: flex;
   align-items: center;

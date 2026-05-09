@@ -22,6 +22,7 @@ def _apply_sqlite_compat_migrations() -> None:
         return
 
     user_scoped_tables = [
+        "stock",
         "watchlistitem",
         "holding",
         "traderecord",

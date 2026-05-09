@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Optional
 
 from sqlalchemy import Column
 from sqlalchemy.types import JSON
@@ -21,7 +21,8 @@ from app.models.enums import (
 
 class Stock(TimestampMixin, SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
-    ts_code: str = Field(index=True, unique=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
+    ts_code: str = Field(index=True)
     symbol: str = Field(index=True)
     name: str
     market: Market
@@ -32,6 +33,7 @@ class Stock(TimestampMixin, SQLModel, table=True):
 
     watchlist_items: list["WatchlistItem"] = Relationship(back_populates="stock")
     holdings: list["Holding"] = Relationship(back_populates="stock")
+    user: Optional["User"] = Relationship(back_populates="stocks")
 
 
 class User(TimestampMixin, SQLModel, table=True):
@@ -42,8 +44,21 @@ class User(TimestampMixin, SQLModel, table=True):
     email: str | None = Field(default=None, index=True)
     is_active: bool = True
 
+    stocks: list["Stock"] = Relationship(back_populates="user")
     watchlist_items: list["WatchlistItem"] = Relationship(back_populates="user")
     holdings: list["Holding"] = Relationship(back_populates="user")
+    sessions: list["UserSession"] = Relationship(back_populates="user")
+
+
+class UserSession(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    token_hash: str = Field(index=True, unique=True)
+    expires_at: datetime
+    revoked_at: datetime | None = None
+    created_at: datetime = Field(default_factory=utc_now)
+
+    user: User = Relationship(back_populates="sessions")
 
 
 class WatchlistGroup(TimestampMixin, SQLModel, table=True):

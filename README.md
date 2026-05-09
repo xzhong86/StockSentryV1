@@ -120,6 +120,27 @@ cd frontend
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
+## User Management
+
+The frontend and HTTP API do not create users. Create users from the backend
+tool:
+
+```bash
+tools/create-user.sh USERNAME
+```
+
+Optional metadata can be provided with environment variables:
+
+```bash
+DISPLAY_NAME="Bruce" EMAIL="name@example.com" tools/create-user.sh bruce
+```
+
+Set `PASSWORD` if you want a non-interactive command:
+
+```bash
+PASSWORD="change-me" tools/create-user.sh bruce
+```
+
 ## Verification
 
 Backend import and database table creation:

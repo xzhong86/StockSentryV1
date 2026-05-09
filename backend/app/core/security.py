@@ -3,9 +3,11 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+from datetime import datetime, timedelta, timezone
 
 PASSWORD_ITERATIONS = 260_000
 PASSWORD_ALGORITHM = "pbkdf2_sha256"
+SESSION_HOURS = 24
 
 
 def hash_password(password: str) -> str:
@@ -35,3 +37,15 @@ def verify_password(password: str, password_hash: str) -> bool:
         int(iterations),
     ).hex()
     return hmac.compare_digest(candidate, digest)
+
+
+def create_session_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def session_expires_at() -> datetime:
+    return datetime.now(timezone.utc) + timedelta(hours=SESSION_HOURS)

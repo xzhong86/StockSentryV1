@@ -17,6 +17,8 @@ import { ReportsPage } from "./pages/ReportsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { StrategiesPage } from "./pages/StrategiesPage";
 import { WatchlistPage } from "./pages/WatchlistPage";
+import { LoginPage } from "./pages/LoginPage";
+import { clearSession, loadSession, type Session } from "./services/api";
 
 const nav = [
   { id: "dashboard", label: "看板", icon: LayoutDashboard },
@@ -30,6 +32,7 @@ const nav = [
 
 export function App() {
   const [active, setActive] = useState("dashboard");
+  const [session, setSession] = useState<Session | null>(() => loadSession());
   const Page = useMemo(() => {
     switch (active) {
       case "watchlist":
@@ -48,6 +51,10 @@ export function App() {
         return DashboardPage;
     }
   }, [active]);
+
+  if (!session) {
+    return <LoginPage onLogin={setSession} />;
+  }
 
   return (
     <div className="app-shell">
@@ -75,6 +82,18 @@ export function App() {
             );
           })}
         </nav>
+        <div className="sidebar-user">
+          <span>{session.user.display_name || session.user.username}</span>
+          <button
+            type="button"
+            onClick={() => {
+              clearSession();
+              setSession(null);
+            }}
+          >
+            退出
+          </button>
+        </div>
       </aside>
       <main className="main">
         <Page />

@@ -13,23 +13,90 @@ export type StockCandidate = Stock & {
   exists: boolean;
 };
 
+export type User = {
+  id: number;
+  username: string;
+  display_name?: string | null;
+  email?: string | null;
+  is_active: boolean;
+};
+
+export type Session = {
+  token: string;
+  token_type: "bearer";
+  expires_at: string;
+  user: User;
+};
+
 const API_BASE = "/api/v1";
+const SESSION_STORAGE_KEY = "stocksentry.session";
+
+let currentToken: string | null = null;
+
+export function setAuthToken(token: string | null) {
+  currentToken = token;
+}
+
+export function saveSession(session: Session) {
+  localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+  setAuthToken(session.token);
+}
+
+export function loadSession(): Session | null {
+  const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+  if (!raw) {
+    return null;
+  }
+  try {
+    const session = JSON.parse(raw) as Session;
+    if (new Date(session.expires_at).getTime() <= Date.now()) {
+      clearSession();
+      return null;
+    }
+    setAuthToken(session.token);
+    return session;
+  } catch {
+    clearSession();
+    return null;
+  }
+}
+
+export function clearSession() {
+  localStorage.removeItem(SESSION_STORAGE_KEY);
+  setAuthToken(null);
+}
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: {
       "Content-Type": "application/json",
+      ...(currentToken ? { Authorization: `Bearer ${currentToken}` } : {}),
       ...options?.headers
     },
     ...options
   });
 
   if (!response.ok) {
+    if (response.status === 401 && currentToken) {
+      clearSession();
+      window.location.reload();
+    }
     const detail = await response.text();
     throw new Error(detail || `Request failed with status ${response.status}`);
   }
 
   return response.json() as Promise<T>;
+}
+
+export function login(username: string, password: string) {
+  return request<Session>("/users/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password })
+  });
+}
+
+export function getMe() {
+  return request<User>("/users/me");
 }
 
 export function listStocks() {

@@ -4,8 +4,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
+from app.api.deps import get_current_user
 from app.core.database import get_session
-from app.models import Stock
+from app.models import Stock, User
 from app.models.enums import Market
 from app.providers.manager import provider_manager
 from app.schemas.stocks import StockCandidate, StockCreate, StockLookupRequest, StockRead
@@ -14,25 +15,64 @@ router = APIRouter(prefix="/stocks", tags=["stocks"])
 
 
 @router.post("", response_model=StockRead)
-def create_stock(payload: StockCreate, session: Session = Depends(get_session)):
-    existing = session.exec(select(Stock).where(Stock.ts_code == payload.ts_code)).first()
+def create_stock(
+    payload: StockCreate,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    existing = session.exec(
+        select(Stock).where(
+            (Stock.ts_code == payload.ts_code)
+            & (Stock.user_id == current_user.id)
+        )
+    ).first()
     if existing:
         return existing
 
-    stock = Stock(**payload.model_dump())
+    stock = Stock(**payload.model_dump(), user_id=current_user.id)
     session.add(stock)
     session.commit()
     session.refresh(stock)
     return stock
 
 
+@router.get("", response_model=list[StockRead])
+def list_stocks(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    return session.exec(
+        select(Stock)
+        .where(Stock.user_id == current_user.id)
+        .order_by(Stock.id.desc())
+    ).all()
+
+
+@router.delete("/{stock_id}")
+def delete_stock(
+    stock_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = session.get(Stock, stock_id)
+    if not stock or stock.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Stock not found")
+    session.delete(stock)
+    session.commit()
+    return {"message": "Deleted"}
+
+
 @router.post("/lookup", response_model=StockCandidate)
-def lookup_stock(payload: StockLookupRequest, session: Session = Depends(get_session)):
+def lookup_stock(
+    payload: StockLookupRequest,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
     query = payload.query.strip()
     if not query:
         raise HTTPException(status_code=422, detail="Stock name or code is required")
 
-    existing = _find_existing_stock(session, query)
+    existing = _find_existing_stock(session, query, current_user.id)
     if existing:
         return _stock_to_candidate(existing, exists=True)
 
@@ -43,7 +83,10 @@ def lookup_stock(payload: StockLookupRequest, session: Session = Depends(get_ses
 
     stock_data = _normalize_stock_record(matched)
     existing_by_ts_code = session.exec(
-        select(Stock).where(Stock.ts_code == stock_data["ts_code"])
+        select(Stock).where(
+            (Stock.ts_code == stock_data["ts_code"])
+            & (Stock.user_id == current_user.id)
+        )
     ).first()
     if existing_by_ts_code:
         return _stock_to_candidate(existing_by_ts_code, exists=True)
@@ -66,13 +109,16 @@ def _stock_to_candidate(stock: Stock, exists: bool) -> StockCandidate:
     )
 
 
-def _find_existing_stock(session: Session, query: str) -> Stock | None:
+def _find_existing_stock(session: Session, query: str, user_id: int) -> Stock | None:
     normalized = _normalize_query(query)
     stock = session.exec(
         select(Stock).where(
-            (Stock.ts_code == query.upper())
-            | (Stock.symbol == normalized)
-            | (Stock.name == query)
+            (
+                (Stock.ts_code == query.upper())
+                | (Stock.symbol == normalized)
+                | (Stock.name == query)
+            )
+            & (Stock.user_id == user_id)
         )
     ).first()
     return stock
