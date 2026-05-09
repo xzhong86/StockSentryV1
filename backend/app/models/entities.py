@@ -31,7 +31,19 @@ class Stock(TimestampMixin, SQLModel, table=True):
     is_active: bool = True
 
     watchlist_items: list["WatchlistItem"] = Relationship(back_populates="stock")
-    holding: "Holding | None" = Relationship(back_populates="stock")
+    holdings: list["Holding"] = Relationship(back_populates="stock")
+
+
+class User(TimestampMixin, SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    username: str = Field(index=True, unique=True)
+    password_hash: str
+    display_name: str | None = None
+    email: str | None = Field(default=None, index=True)
+    is_active: bool = True
+
+    watchlist_items: list["WatchlistItem"] = Relationship(back_populates="user")
+    holdings: list["Holding"] = Relationship(back_populates="user")
 
 
 class WatchlistGroup(TimestampMixin, SQLModel, table=True):
@@ -57,6 +69,7 @@ class AiAnalysisProfile(TimestampMixin, SQLModel, table=True):
 
 class WatchlistItem(TimestampMixin, SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     stock_id: int = Field(foreign_key="stock.id", index=True)
     group_id: int | None = Field(default=None, foreign_key="watchlistgroup.id")
     attention_level: AttentionLevel = AttentionLevel.MEDIUM
@@ -66,12 +79,14 @@ class WatchlistItem(TimestampMixin, SQLModel, table=True):
     ai_profile_id: int | None = Field(default=None, foreign_key="aianalysisprofile.id")
 
     stock: Stock = Relationship(back_populates="watchlist_items")
+    user: User | None = Relationship(back_populates="watchlist_items")
     group: WatchlistGroup | None = Relationship(back_populates="items")
 
 
 class Holding(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
-    stock_id: int = Field(foreign_key="stock.id", index=True, unique=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
+    stock_id: int = Field(foreign_key="stock.id", index=True)
     quantity: int = 0
     average_cost: float = 0
     current_price: float | None = None
@@ -81,11 +96,13 @@ class Holding(SQLModel, table=True):
     position_note: str | None = None
     updated_at: datetime = Field(default_factory=utc_now)
 
-    stock: Stock = Relationship(back_populates="holding")
+    stock: Stock = Relationship(back_populates="holdings")
+    user: User | None = Relationship(back_populates="holdings")
 
 
 class TradeRecord(TimestampMixin, SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     stock_id: int = Field(foreign_key="stock.id", index=True)
     trade_type: TradeType
     trade_date: date
@@ -99,6 +116,7 @@ class TradeRecord(TimestampMixin, SQLModel, table=True):
 
 class BrokerStrategy(TimestampMixin, SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     stock_id: int = Field(foreign_key="stock.id", index=True)
     strategy_type: StrategyType
     status: StrategyStatus = StrategyStatus.ACTIVE
@@ -144,6 +162,7 @@ class NewsItem(SQLModel, table=True):
 
 class AlertRule(TimestampMixin, SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     stock_id: int | None = Field(default=None, foreign_key="stock.id", index=True)
     rule_type: str
     enabled: bool = True
@@ -155,6 +174,7 @@ class AlertRule(TimestampMixin, SQLModel, table=True):
 
 class AlertEvent(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     stock_id: int | None = Field(default=None, foreign_key="stock.id", index=True)
     rule_id: int | None = Field(default=None, foreign_key="alertrule.id")
     severity: AlertSeverity = AlertSeverity.INFO
@@ -167,6 +187,7 @@ class AlertEvent(SQLModel, table=True):
 
 class Report(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     report_type: ReportType
     title: str
     summary: str | None = None
@@ -182,6 +203,7 @@ class Report(SQLModel, table=True):
 
 class SystemSetting(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     key: str = Field(index=True, unique=True)
     value: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
     updated_at: datetime = Field(default_factory=utc_now)

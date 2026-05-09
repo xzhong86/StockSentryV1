@@ -10,6 +10,7 @@ from app.models.entities import (
     Stock,
     SystemSetting,
     TradeRecord,
+    User,
     WatchlistGroup,
     WatchlistItem,
 )
@@ -26,6 +27,7 @@ __all__ = [
     "Stock",
     "SystemSetting",
     "TradeRecord",
+    "User",
     "WatchlistGroup",
     "WatchlistItem",
 ]

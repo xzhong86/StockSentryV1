@@ -124,6 +124,16 @@ h2 {
   cursor: pointer;
 }
 
+.secondary-button {
+  min-height: 40px;
+  border: 1px solid #cfd8ce;
+  border-radius: 7px;
+  padding: 0 16px;
+  background: #ffffff;
+  color: #26352d;
+  cursor: pointer;
+}
+
 .metric-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -280,6 +290,103 @@ td span {
   gap: 16px;
 }
 
+.form-panel {
+  margin-bottom: 16px;
+}
+
+.stock-form,
+.stock-lookup-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.stock-lookup-form {
+  grid-template-columns: minmax(240px, 1fr) auto;
+}
+
+.stock-form .primary-button,
+.stock-lookup-form .primary-button {
+  height: 40px;
+}
+
+.danger-button {
+  min-height: 34px;
+  border: 1px solid #e0c4c1;
+  border-radius: 7px;
+  padding: 0 12px;
+  background: #fff8f7;
+  color: #9f2f2f;
+  cursor: pointer;
+}
+
+.danger-button:hover {
+  background: #ffecea;
+}
+
+.primary-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.danger-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.error-text {
+  margin-top: 12px;
+  color: #9f2f2f;
+  font-size: 13px;
+}
+
+.candidate-card {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.8fr) minmax(240px, 1.2fr) auto;
+  gap: 16px;
+  align-items: center;
+  margin-top: 16px;
+  border: 1px solid #dfe4da;
+  border-radius: 8px;
+  background: #f8faf5;
+  padding: 14px;
+}
+
+.candidate-card span,
+.candidate-card small,
+.candidate-card dt {
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.candidate-card strong,
+.candidate-card small {
+  display: block;
+}
+
+.candidate-card strong {
+  margin: 4px 0;
+  font-size: 18px;
+}
+
+.candidate-card dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.candidate-card dd {
+  margin: 3px 0 0;
+}
+
+.candidate-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
 label {
   display: grid;
   gap: 8px;
@@ -333,8 +440,20 @@ input, select {
   .workspace-grid,
   .table-grid,
   .report-list,
-  .settings-grid {
+  .settings-grid,
+  .stock-form,
+  .stock-lookup-form,
+  .candidate-card,
+  .candidate-card dl {
     grid-template-columns: 1fr;
+  }
+
+  .candidate-actions {
+    justify-content: stretch;
+  }
+
+  .candidate-actions button {
+    flex: 1;
   }
 
   .page-header {

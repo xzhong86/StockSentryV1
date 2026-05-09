@@ -1,33 +1,176 @@
+import { useEffect, useState, type FormEvent } from "react";
 import { PageHeader } from "../components/PageHeader";
-
-const rows = [
-  ["000001.SZ", "平安银行", "持仓", "高", "银行估值修复，关注息差和地产链风险"],
-  ["600519.SH", "贵州茅台", "长期", "高", "消费龙头，重点关注批价和渠道库存"],
-  ["300750.SZ", "宁德时代", "网格", "中", "新能源反弹观察，关注资金流和海外订单"],
-  ["688981.SH", "中芯国际", "观察", "中", "半导体国产替代，关注政策和产能利用率"]
-];
+import {
+  createStock,
+  deleteStock,
+  listStocks,
+  lookupStock,
+  type Stock,
+  type StockCandidate
+} from "../services/api";
 
 export function WatchlistPage() {
+  const [stocks, setStocks] = useState<Stock[]>([]);
+  const [query, setQuery] = useState("");
+  const [candidate, setCandidate] = useState<StockCandidate | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  async function loadStocks() {
+    try {
+      setError(null);
+      setStocks(await listStocks());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "无法加载股票数据");
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadStocks();
+  }, []);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsSaving(true);
+    setError(null);
+    try {
+      setCandidate(await lookupStock(query));
+    } catch (err) {
+      setCandidate(null);
+      setError(err instanceof Error ? err.message : "查找股票失败");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleConfirm() {
+    if (!candidate) {
+      return;
+    }
+    setIsSaving(true);
+    setError(null);
+    try {
+      const saved = candidate.exists ? candidate : await createStock(candidate);
+      setStocks((current) => {
+        const withoutDuplicate = current.filter((stock) => stock.id !== saved.id);
+        return [saved, ...withoutDuplicate];
+      });
+      setCandidate(null);
+      setQuery("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存股票失败");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleDelete(stock: Stock) {
+    if (!stock.id) {
+      return;
+    }
+    setDeletingId(stock.id);
+    setError(null);
+    try {
+      await deleteStock(stock.id);
+      setStocks((current) => current.filter((item) => item.id !== stock.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "删除股票失败");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <>
       <PageHeader title="关注池" eyebrow="股票分组、标签与 AI 分析方向" action="添加股票" />
+      <section className="panel form-panel">
+        <div className="panel-title">
+          <h2>新增股票信息</h2>
+          <span>先查找解析，确认后保存</span>
+        </div>
+        <form className="stock-lookup-form" onSubmit={handleSubmit}>
+          <label>
+            股票名称或代码
+            <input
+              required
+              placeholder="平安银行 / 000001 / 000001.SZ"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          <button className="primary-button" disabled={isSaving} type="submit">
+            {isSaving ? "查找中" : "查找股票"}
+          </button>
+        </form>
+        {candidate ? (
+          <article className="candidate-card">
+            <div>
+              <span>{candidate.exists ? "已存在" : "待确认"}</span>
+              <strong>{candidate.name}</strong>
+              <small>{candidate.ts_code} · {candidate.symbol}</small>
+            </div>
+            <dl>
+              <div><dt>市场</dt><dd>{candidate.market}</dd></div>
+              <div><dt>行业</dt><dd>{candidate.industry || "-"}</dd></div>
+              <div><dt>地区</dt><dd>{candidate.area || "-"}</dd></div>
+            </dl>
+            <div className="candidate-actions">
+              <button className="secondary-button" type="button" onClick={() => setCandidate(null)}>
+                取消
+              </button>
+              <button className="primary-button" disabled={isSaving} type="button" onClick={handleConfirm}>
+                {candidate.exists ? "加入列表" : "确认添加"}
+              </button>
+            </div>
+          </article>
+        ) : null}
+        {error ? <p className="error-text">{error}</p> : null}
+      </section>
       <section className="panel">
+        <div className="panel-title">
+          <h2>股票列表</h2>
+          <span>{isLoading ? "加载中" : `${stocks.length} 条记录`}</span>
+        </div>
         <table>
           <thead>
             <tr>
               <th>代码</th>
               <th>名称</th>
-              <th>分组</th>
-              <th>关注等级</th>
-              <th>关注理由</th>
+              <th>市场</th>
+              <th>行业</th>
+              <th>地区</th>
+              <th>操作</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row[0]}>
-                {row.map((cell) => <td key={cell}>{cell}</td>)}
+            {stocks.map((stock) => (
+              <tr key={stock.id ?? stock.ts_code}>
+                <td><strong>{stock.ts_code}</strong><span>{stock.symbol}</span></td>
+                <td>{stock.name}</td>
+                <td>{stock.market}</td>
+                <td>{stock.industry || "-"}</td>
+                <td>{stock.area || "-"}</td>
+                <td>
+                  <button
+                    className="danger-button"
+                    disabled={!stock.id || deletingId === stock.id}
+                    onClick={() => void handleDelete(stock)}
+                    type="button"
+                  >
+                    {deletingId === stock.id ? "删除中" : "删除"}
+                  </button>
+                </td>
               </tr>
             ))}
+            {!isLoading && stocks.length === 0 ? (
+              <tr>
+                <td colSpan={6}>暂无股票数据，可以先添加一只股票。</td>
+              </tr>
+            ) : null}
           </tbody>
         </table>
       </section>
