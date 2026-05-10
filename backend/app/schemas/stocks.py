@@ -45,3 +45,21 @@ class StockRead(SQLModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+
+class KlinePoint(SQLModel):
+    trade_date: date
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float | None = None
+    amount: float | None = None
+    pct_chg: float | None = None
+
+
+class StockHistoryResponse(SQLModel):
+    stock: StockRead
+    period: str
+    source: str
+    points: list[KlinePoint]

@@ -45,6 +45,16 @@ class TushareProvider(MarketDataProvider):
         )
         return frame.to_dict("records")
 
+    def get_weekly_quotes(
+        self, ts_code: str, start_date: date | None = None, end_date: date | None = None
+    ) -> list[dict[str, Any]]:
+        frame = self.pro.weekly(
+            ts_code=ts_code,
+            start_date=_fmt_date(start_date),
+            end_date=_fmt_date(end_date),
+        )
+        return frame.to_dict("records")
+
     def get_trade_calendar(self, start_date: date, end_date: date) -> list[dict[str, Any]]:
         frame = self.pro.trade_cal(
             exchange="SSE",

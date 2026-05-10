@@ -407,6 +407,109 @@ td span {
   opacity: 0.6;
 }
 
+.table-action {
+  margin-right: 8px;
+}
+
+.stock-detail-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.stock-picker {
+  align-self: start;
+}
+
+.stock-picker-list {
+  display: grid;
+  gap: 8px;
+}
+
+.stock-picker-item {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  border: 1px solid #dfe4da;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #1f2522;
+  cursor: pointer;
+  padding: 10px;
+  text-align: left;
+}
+
+.stock-picker-item.active,
+.stock-picker-item:hover {
+  border-color: #245c45;
+  background: #f1f7ef;
+}
+
+.stock-picker-item span {
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.stock-detail-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.stock-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+}
+
+.stock-meta-grid div {
+  border-radius: 7px;
+  background: #f8faf5;
+  padding: 12px;
+}
+
+.stock-meta-grid dt {
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.stock-meta-grid dd {
+  margin: 5px 0 0;
+  font-weight: 700;
+}
+
+.kline-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.kline-chart {
+  height: 340px;
+}
+
+.chart-tooltip {
+  display: grid;
+  gap: 4px;
+  border: 1px solid #dfe4da;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 10px;
+  box-shadow: 0 6px 18px rgba(23, 33, 28, 0.12);
+}
+
+.chart-tooltip span {
+  color: #4d584e;
+  font-size: 12px;
+}
+
+.empty-state {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  color: #6a746a;
+}
+
 .error-text {
   margin-top: 12px;
   color: #9f2f2f;
@@ -511,6 +614,7 @@ input, select {
   .metric-grid,
   .workspace-grid,
   .table-grid,
+  .stock-detail-layout,
   .report-list,
   .settings-grid,
   .stock-form,
@@ -526,6 +630,10 @@ input, select {
 
   .candidate-actions button {
     flex: 1;
+  }
+
+  .stock-meta-grid {
+    grid-template-columns: 1fr;
   }
 
   .page-header {

@@ -13,6 +13,24 @@ export type StockCandidate = Stock & {
   exists: boolean;
 };
 
+export type KlinePoint = {
+  trade_date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume?: number | null;
+  amount?: number | null;
+  pct_chg?: number | null;
+};
+
+export type StockHistory = {
+  stock: Stock;
+  period: "daily" | "weekly";
+  source: string;
+  points: KlinePoint[];
+};
+
 export type User = {
   id: number;
   username: string;
@@ -101,6 +119,14 @@ export function getMe() {
 
 export function listStocks() {
   return request<Stock[]>("/stocks");
+}
+
+export function getStock(stockId: number) {
+  return request<Stock>(`/stocks/${stockId}`);
+}
+
+export function getStockHistory(stockId: number, period: "daily" | "weekly") {
+  return request<StockHistory>(`/stocks/${stockId}/history?period=${period}`);
 }
 
 export function createStock(stock: Stock) {

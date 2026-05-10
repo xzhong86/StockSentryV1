@@ -21,7 +21,6 @@ api_router = APIRouter()
 
 api_router.include_router(users_router)
 api_router.include_router(stocks_router)
-api_router.include_router(build_crud_router(Stock, "/stocks", ["stocks"]))
 api_router.include_router(build_crud_router(WatchlistGroup, "/watchlist-groups", ["watchlist"]))
 api_router.include_router(build_crud_router(WatchlistItem, "/watchlist-items", ["watchlist"]))
 api_router.include_router(build_crud_router(Holding, "/holdings", ["portfolio"]))

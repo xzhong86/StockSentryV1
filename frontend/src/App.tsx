@@ -3,13 +3,13 @@ import {
   Bot,
   BriefcaseBusiness,
   ChartCandlestick,
-  ClipboardList,
   FileText,
   LayoutDashboard,
   Settings,
-  ShieldCheck
+  ShieldCheck,
+  Search
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { AlertsPage } from "./pages/AlertsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
@@ -18,11 +18,13 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { StrategiesPage } from "./pages/StrategiesPage";
 import { WatchlistPage } from "./pages/WatchlistPage";
 import { LoginPage } from "./pages/LoginPage";
+import { StockDetailPage } from "./pages/StockDetailPage";
 import { clearSession, loadSession, type Session } from "./services/api";
 
 const nav = [
   { id: "dashboard", label: "看板", icon: LayoutDashboard },
   { id: "watchlist", label: "关注池", icon: ChartCandlestick },
+  { id: "stock-detail", label: "个股", icon: Search },
   { id: "portfolio", label: "持仓", icon: BriefcaseBusiness },
   { id: "strategies", label: "策略", icon: ShieldCheck },
   { id: "reports", label: "报告", icon: FileText },
@@ -33,24 +35,7 @@ const nav = [
 export function App() {
   const [active, setActive] = useState("dashboard");
   const [session, setSession] = useState<Session | null>(() => loadSession());
-  const Page = useMemo(() => {
-    switch (active) {
-      case "watchlist":
-        return WatchlistPage;
-      case "portfolio":
-        return PortfolioPage;
-      case "strategies":
-        return StrategiesPage;
-      case "reports":
-        return ReportsPage;
-      case "alerts":
-        return AlertsPage;
-      case "settings":
-        return SettingsPage;
-      default:
-        return DashboardPage;
-    }
-  }, [active]);
+  const [selectedStockId, setSelectedStockId] = useState<number | null>(null);
 
   if (!session) {
     return <LoginPage onLogin={setSession} />;
@@ -96,7 +81,21 @@ export function App() {
         </div>
       </aside>
       <main className="main">
-        <Page />
+        {active === "watchlist" ? (
+          <WatchlistPage
+            onViewStock={(stockId) => {
+              setSelectedStockId(stockId);
+              setActive("stock-detail");
+            }}
+          />
+        ) : null}
+        {active === "stock-detail" ? <StockDetailPage selectedStockId={selectedStockId} /> : null}
+        {active === "portfolio" ? <PortfolioPage /> : null}
+        {active === "strategies" ? <StrategiesPage /> : null}
+        {active === "reports" ? <ReportsPage /> : null}
+        {active === "alerts" ? <AlertsPage /> : null}
+        {active === "settings" ? <SettingsPage /> : null}
+        {active === "dashboard" ? <DashboardPage /> : null}
       </main>
     </div>
   );

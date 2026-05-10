@@ -9,7 +9,11 @@ import {
   type StockCandidate
 } from "../services/api";
 
-export function WatchlistPage() {
+type WatchlistPageProps = {
+  onViewStock?: (stockId: number) => void;
+};
+
+export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
   const [stocks, setStocks] = useState<Stock[]>([]);
   const [query, setQuery] = useState("");
   const [candidate, setCandidate] = useState<StockCandidate | null>(null);
@@ -155,6 +159,14 @@ export function WatchlistPage() {
                 <td>{stock.industry || "-"}</td>
                 <td>{stock.area || "-"}</td>
                 <td>
+                  <button
+                    className="secondary-button table-action"
+                    disabled={!stock.id}
+                    onClick={() => stock.id && onViewStock?.(stock.id)}
+                    type="button"
+                  >
+                    查看
+                  </button>
                   <button
                     className="danger-button"
                     disabled={!stock.id || deletingId === stock.id}

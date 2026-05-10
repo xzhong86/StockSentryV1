@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,7 +9,14 @@ from app.core.database import get_session
 from app.models import Stock, User
 from app.models.enums import Market
 from app.providers.manager import provider_manager
-from app.schemas.stocks import StockCandidate, StockCreate, StockLookupRequest, StockRead
+from app.schemas.stocks import (
+    KlinePoint,
+    StockCandidate,
+    StockCreate,
+    StockHistoryResponse,
+    StockLookupRequest,
+    StockRead,
+)
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
 
@@ -48,20 +55,6 @@ def list_stocks(
     ).all()
 
 
-@router.delete("/{stock_id}")
-def delete_stock(
-    stock_id: int,
-    session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_user),
-):
-    stock = session.get(Stock, stock_id)
-    if not stock or stock.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Stock not found")
-    session.delete(stock)
-    session.commit()
-    return {"message": "Deleted"}
-
-
 @router.post("/lookup", response_model=StockCandidate)
 def lookup_stock(
     payload: StockLookupRequest,
@@ -94,6 +87,68 @@ def lookup_stock(
     return StockCandidate(**stock_data, exists=False)
 
 
+@router.get("/{stock_id}", response_model=StockRead)
+def get_stock(
+    stock_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = _get_user_stock(session, stock_id, current_user.id)
+    return stock
+
+
+@router.get("/{stock_id}/history", response_model=StockHistoryResponse)
+def get_stock_history(
+    stock_id: int,
+    period: str = "daily",
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = _get_user_stock(session, stock_id, current_user.id)
+    today = date.today()
+
+    if period == "daily":
+        start_date = today - timedelta(days=180)
+        provider_result = provider_manager.call(
+            "get_daily_quotes",
+            stock.ts_code,
+            start_date=start_date,
+            end_date=today,
+        )
+    elif period == "weekly":
+        start_date = today - timedelta(days=370)
+        provider_result = provider_manager.call(
+            "get_weekly_quotes",
+            stock.ts_code,
+            start_date=start_date,
+            end_date=today,
+        )
+    else:
+        raise HTTPException(status_code=422, detail="period must be daily or weekly")
+
+    points = _normalize_kline_records(provider_result["data"])
+    return StockHistoryResponse(
+        stock=stock,
+        period=period,
+        source=provider_result["source"],
+        points=points,
+    )
+
+
+@router.delete("/{stock_id}")
+def delete_stock(
+    stock_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = session.get(Stock, stock_id)
+    if not stock or stock.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Stock not found")
+    session.delete(stock)
+    session.commit()
+    return {"message": "Deleted"}
+
+
 def _stock_to_candidate(stock: Stock, exists: bool) -> StockCandidate:
     return StockCandidate(
         id=stock.id,
@@ -107,6 +162,45 @@ def _stock_to_candidate(stock: Stock, exists: bool) -> StockCandidate:
         is_active=stock.is_active,
         exists=exists,
     )
+
+
+def _get_user_stock(session: Session, stock_id: int, user_id: int) -> Stock:
+    stock = session.get(Stock, stock_id)
+    if not stock or stock.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Stock not found")
+    return stock
+
+
+def _normalize_kline_records(records: list[dict[str, Any]]) -> list[KlinePoint]:
+    points: list[KlinePoint] = []
+    for record in records:
+        trade_date = _parse_date(
+            record.get("trade_date")
+            or record.get("日期")
+            or record.get("date")
+        )
+        open_price = _to_float(record.get("open") or record.get("开盘"))
+        high = _to_float(record.get("high") or record.get("最高"))
+        low = _to_float(record.get("low") or record.get("最低"))
+        close = _to_float(record.get("close") or record.get("收盘"))
+
+        if trade_date is None or None in {open_price, high, low, close}:
+            continue
+
+        points.append(
+            KlinePoint(
+                trade_date=trade_date,
+                open=open_price,
+                high=high,
+                low=low,
+                close=close,
+                volume=_to_float(record.get("vol") or record.get("volume") or record.get("成交量")),
+                amount=_to_float(record.get("amount") or record.get("成交额")),
+                pct_chg=_to_float(record.get("pct_chg") or record.get("涨跌幅")),
+            )
+        )
+
+    return sorted(points, key=lambda point: point.trade_date)
 
 
 def _find_existing_stock(session: Session, query: str, user_id: int) -> Stock | None:
@@ -225,3 +319,12 @@ def _parse_date(value: Any):
         except ValueError:
             continue
     return None
+
+
+def _to_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
