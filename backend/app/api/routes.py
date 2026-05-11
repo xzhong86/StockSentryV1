@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.api.config import router as config_router
 from app.api.crud import build_crud_router
 from app.api.stocks import router as stocks_router
 from app.api.users import router as users_router
@@ -10,7 +11,6 @@ from app.models import (
     BrokerStrategy,
     Holding,
     Report,
-    Stock,
     SystemSetting,
     TradeRecord,
     WatchlistGroup,
@@ -19,6 +19,7 @@ from app.models import (
 
 api_router = APIRouter()
 
+api_router.include_router(config_router)
 api_router.include_router(users_router)
 api_router.include_router(stocks_router)
 api_router.include_router(build_crud_router(WatchlistGroup, "/watchlist-groups", ["watchlist"]))

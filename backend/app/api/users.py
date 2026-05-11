@@ -3,7 +3,13 @@ from sqlmodel import Session, select
 
 from app.api.deps import get_current_user
 from app.core.database import get_session
-from app.core.security import create_session_token, hash_token, session_expires_at, verify_password
+from app.core.security import (
+    create_session_token,
+    hash_password,
+    hash_token,
+    session_expires_at,
+    verify_password,
+)
 from app.models import User, UserSession
 from app.schemas.users import LoginResponse, UserLogin, UserPasswordUpdate, UserRead
 

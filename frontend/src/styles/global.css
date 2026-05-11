@@ -362,6 +362,73 @@ td span {
   gap: 16px;
 }
 
+.config-list {
+  display: grid;
+  gap: 10px;
+}
+
+.config-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-height: 58px;
+  border: 1px solid #edf0ea;
+  border-radius: 8px;
+  background: #f8faf5;
+  padding: 10px 12px;
+}
+
+.config-row strong,
+.config-row small {
+  display: block;
+}
+
+.config-row small {
+  margin-top: 3px;
+  color: #6a746a;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.config-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  color: #6a746a;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.config-state.ready {
+  color: #245c45;
+}
+
+.config-state.missing {
+  color: #a24b2a;
+}
+
+.readonly-list {
+  display: grid;
+  gap: 10px;
+}
+
+.readonly-list > div {
+  display: grid;
+  gap: 4px;
+  min-height: 52px;
+  border: 1px solid #edf0ea;
+  border-radius: 8px;
+  background: #f8faf5;
+  padding: 10px 12px;
+}
+
+.readonly-list span {
+  color: #6a746a;
+  font-size: 12px;
+}
+
 .form-panel {
   margin-bottom: 16px;
 }
@@ -617,6 +684,7 @@ input, select {
   .stock-detail-layout,
   .report-list,
   .settings-grid,
+  .config-row,
   .stock-form,
   .stock-lookup-form,
   .candidate-card,

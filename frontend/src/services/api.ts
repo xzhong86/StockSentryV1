@@ -46,6 +46,17 @@ export type Session = {
   user: User;
 };
 
+export type ConfigStatusItem = {
+  key: string;
+  label: string;
+  configured: boolean;
+  detail?: string | null;
+};
+
+export type ConfigStatus = {
+  items: ConfigStatusItem[];
+};
+
 const API_BASE = "/api/v1";
 const SESSION_STORAGE_KEY = "stocksentry.session";
 
@@ -150,4 +161,8 @@ export function lookupStock(query: string) {
     method: "POST",
     body: JSON.stringify({ query })
   });
+}
+
+export function getConfigStatus() {
+  return request<ConfigStatus>("/config/status");
 }

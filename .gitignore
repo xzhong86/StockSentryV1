@@ -7,6 +7,7 @@ __pycache__/
 
 # Local databases and env
 *.db
+*.sqlite3
 .env
 
 # Node
