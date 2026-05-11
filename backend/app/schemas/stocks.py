@@ -63,3 +63,12 @@ class StockHistoryResponse(SQLModel):
     period: str
     source: str
     points: list[KlinePoint]
+
+
+class StockBasicInfoRefreshResponse(SQLModel):
+    source: str
+    total: int
+    updated: int
+    unchanged: int
+    missing: int
+    errors: list[dict[str, str]] = []

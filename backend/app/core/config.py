@@ -8,7 +8,9 @@ class Settings(BaseSettings):
     app_name: str = "StockSentry"
     api_prefix: str = "/api/v1"
     database_url: str = "sqlite:///./stocksentry.db"
-    market_data_cache_path: str = "./data/market_data_cache.sqlite3"
+    market_data_cache_path: str = "./data/persistent/market_data_cache.sqlite3"
+    tushare_stock_basic_cache_path: str = "./data/persistent/tushare_stock_basic_cache.json"
+    tushare_stock_basic_cache_ttl_hours: int = 24
 
     tushare_token: str | None = None
     openai_api_key: str | None = None

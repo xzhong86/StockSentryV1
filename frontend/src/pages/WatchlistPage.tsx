@@ -5,7 +5,9 @@ import {
   deleteStock,
   listStocks,
   lookupStock,
+  refreshStockBasicInfo,
   type Stock,
+  type StockBasicInfoRefreshResult,
   type StockCandidate
 } from "../services/api";
 
@@ -20,6 +22,8 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isRefreshingBasicInfo, setIsRefreshingBasicInfo] = useState(false);
+  const [refreshResult, setRefreshResult] = useState<StockBasicInfoRefreshResult | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   async function loadStocks() {
@@ -88,9 +92,32 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
     }
   }
 
+  async function handleRefreshBasicInfo() {
+    setIsRefreshingBasicInfo(true);
+    setRefreshResult(null);
+    setError(null);
+    try {
+      const result = await refreshStockBasicInfo();
+      setRefreshResult(result);
+      await loadStocks();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "更新基本信息失败");
+    } finally {
+      setIsRefreshingBasicInfo(false);
+    }
+  }
+
+  const hasMissingBasicInfo = stocks.some((stock) => !stock.industry || !stock.area);
+  const hasStaleBasicInfo = stocks.some((stock) => {
+    if (!stock.updated_at) {
+      return false;
+    }
+    return Date.now() - new Date(stock.updated_at).getTime() > 1000 * 60 * 60 * 24 * 30;
+  });
+
   return (
     <>
-      <PageHeader title="关注池" eyebrow="股票分组、标签与 AI 分析方向" action="添加股票" />
+      <PageHeader title="关注池" eyebrow="股票分组、标签与 AI 分析方向" />
       <section className="panel form-panel">
         <div className="panel-title">
           <h2>新增股票信息</h2>
@@ -137,7 +164,32 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
       <section className="panel">
         <div className="panel-title">
           <h2>股票列表</h2>
+          <button
+            className="secondary-button"
+            disabled={isRefreshingBasicInfo || stocks.length === 0}
+            onClick={() => void handleRefreshBasicInfo()}
+            type="button"
+          >
+            {isRefreshingBasicInfo ? "更新中" : "更新基本信息"}
+          </button>
+        </div>
+        <div className="watchlist-meta">
           <span>{isLoading ? "加载中" : `${stocks.length} 条记录`}</span>
+          {hasMissingBasicInfo ? <strong>有股票缺少行业或地区信息，建议更新基本信息。</strong> : null}
+          {!hasMissingBasicInfo && hasStaleBasicInfo ? (
+            <strong>部分基本信息超过 30 天未更新，建议刷新。</strong>
+          ) : null}
+          {refreshResult ? (
+            <span>
+              来自 {refreshResult.source}，更新 {refreshResult.updated} 只，未变化{" "}
+              {refreshResult.unchanged} 只，未匹配 {refreshResult.missing} 只
+            </span>
+          ) : null}
+          {refreshResult?.errors.map((item) => (
+            <strong key={`${item.source}-${item.error}`}>
+              {item.source}：{item.error}
+            </strong>
+          ))}
         </div>
         <table>
           <thead>

@@ -478,6 +478,20 @@ td span {
   margin-right: 8px;
 }
 
+.watchlist-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: 12px;
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.watchlist-meta strong {
+  color: #a24b2a;
+  font-weight: 600;
+}
+
 .stock-detail-layout {
   display: grid;
   gap: 16px;

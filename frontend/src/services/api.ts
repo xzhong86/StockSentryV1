@@ -6,7 +6,10 @@ export type Stock = {
   market: "SSE" | "SZSE" | "BSE";
   industry?: string | null;
   area?: string | null;
+  list_date?: string | null;
   is_active?: boolean;
+  created_at?: string;
+  updated_at?: string;
 };
 
 export type StockCandidate = Stock & {
@@ -55,6 +58,15 @@ export type ConfigStatusItem = {
 
 export type ConfigStatus = {
   items: ConfigStatusItem[];
+};
+
+export type StockBasicInfoRefreshResult = {
+  source: string;
+  total: number;
+  updated: number;
+  unchanged: number;
+  missing: number;
+  errors: Array<{ source: string; error: string }>;
 };
 
 const API_BASE = "/api/v1";
@@ -165,4 +177,10 @@ export function lookupStock(query: string) {
 
 export function getConfigStatus() {
   return request<ConfigStatus>("/config/status");
+}
+
+export function refreshStockBasicInfo() {
+  return request<StockBasicInfoRefreshResult>("/stocks/basic-info/refresh", {
+    method: "POST"
+  });
 }

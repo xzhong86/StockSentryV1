@@ -7,10 +7,12 @@ from sqlmodel import Session, select
 from app.api.deps import get_current_user
 from app.core.database import get_session
 from app.models import Stock, User
+from app.models.base import utc_now
 from app.models.enums import Market
 from app.providers.manager import provider_manager
 from app.schemas.stocks import (
     KlinePoint,
+    StockBasicInfoRefreshResponse,
     StockCandidate,
     StockCreate,
     StockHistoryResponse,
@@ -85,6 +87,49 @@ def lookup_stock(
         return _stock_to_candidate(existing_by_ts_code, exists=True)
 
     return StockCandidate(**stock_data, exists=False)
+
+
+@router.post("/basic-info/refresh", response_model=StockBasicInfoRefreshResponse)
+def refresh_stock_basic_info(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stocks = session.exec(
+        select(Stock).where(Stock.user_id == current_user.id).order_by(Stock.id.desc())
+    ).all()
+    provider_result = provider_manager.call("get_stock_basic")
+    basic_index = _build_stock_basic_index(provider_result["data"])
+
+    updated = 0
+    unchanged = 0
+    missing = 0
+    now = utc_now()
+
+    for stock in stocks:
+        basic = basic_index.get(stock.ts_code) or basic_index.get(stock.symbol)
+        if not basic:
+            missing += 1
+            continue
+
+        changed = _apply_stock_basic_info(stock, basic)
+        if changed:
+            stock.updated_at = now
+            session.add(stock)
+            updated += 1
+        else:
+            unchanged += 1
+
+    if updated:
+        session.commit()
+
+    return StockBasicInfoRefreshResponse(
+        source=provider_result["source"],
+        total=len(stocks),
+        updated=updated,
+        unchanged=unchanged,
+        missing=missing,
+        errors=provider_result["errors"],
+    )
 
 
 @router.get("/{stock_id}", response_model=StockRead)
@@ -265,6 +310,35 @@ def _normalize_stock_record(record: dict[str, Any]) -> dict[str, Any]:
         "list_date": _parse_date(record.get("list_date") or record.get("上市时间")),
         "is_active": True,
     }
+
+
+def _build_stock_basic_index(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    index: dict[str, dict[str, Any]] = {}
+    for record in records:
+        try:
+            basic = _normalize_stock_record(record)
+        except HTTPException:
+            continue
+        index[basic["ts_code"]] = basic
+        index[basic["symbol"]] = basic
+    return index
+
+
+def _apply_stock_basic_info(stock: Stock, basic: dict[str, Any]) -> bool:
+    changed = False
+
+    for field in ("name", "symbol", "industry", "area", "list_date"):
+        value = basic.get(field)
+        if value is not None and getattr(stock, field) != value:
+            setattr(stock, field, value)
+            changed = True
+
+    market = basic.get("market")
+    if market is not None and stock.market != market:
+        stock.market = market
+        changed = True
+
+    return changed
 
 
 def _record_symbol(record: dict[str, Any]) -> str:
