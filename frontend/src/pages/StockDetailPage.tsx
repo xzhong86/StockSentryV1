@@ -103,8 +103,10 @@ function KlineChart({ title, history }: { title: string; history: StockHistory |
 export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
   const [stocks, setStocks] = useState<Stock[]>([]);
   const [activeStockId, setActiveStockId] = useState<number | null>(selectedStockId ?? null);
+  const [isPickerExpanded, setIsPickerExpanded] = useState(false);
   const [daily, setDaily] = useState<StockHistory | null>(null);
   const [weekly, setWeekly] = useState<StockHistory | null>(null);
+  const [monthly, setMonthly] = useState<StockHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -133,36 +135,40 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
     setError(null);
     Promise.all([
       getStockHistory(activeStockId, "daily"),
-      getStockHistory(activeStockId, "weekly")
+      getStockHistory(activeStockId, "weekly"),
+      getStockHistory(activeStockId, "monthly")
     ])
-      .then(([dailyHistory, weeklyHistory]) => {
+      .then(([dailyHistory, weeklyHistory, monthlyHistory]) => {
         setDaily(dailyHistory);
         setWeekly(weeklyHistory);
+        setMonthly(monthlyHistory);
       })
       .catch((err) => {
         setDaily(null);
         setWeekly(null);
+        setMonthly(null);
         setError(err instanceof Error ? err.message : "无法加载股票详情");
       })
       .finally(() => setIsLoading(false));
   }, [activeStockId]);
 
   const stock = useMemo(
-    () => stocks.find((item) => item.id === activeStockId) ?? daily?.stock ?? weekly?.stock,
-    [stocks, activeStockId, daily, weekly]
+    () => stocks.find((item) => item.id === activeStockId) ?? daily?.stock ?? weekly?.stock ?? monthly?.stock,
+    [stocks, activeStockId, daily, weekly, monthly]
   );
+  const visibleStocks = isPickerExpanded ? stocks : stocks.slice(0, 8);
 
   return (
     <>
-      <PageHeader title="股票详情" eyebrow="基础信息、日 K 与周 K" />
+      <PageHeader title="股票详情" eyebrow="基础信息、日 K、周 K 与月 K" />
       <section className="stock-detail-layout">
-        <aside className="panel stock-picker">
+        <section className="panel stock-picker">
           <div className="panel-title">
             <h2>关注池</h2>
             <span>{stocks.length} 只股票</span>
           </div>
           <div className="stock-picker-list">
-            {stocks.map((item) => (
+            {visibleStocks.map((item) => (
               <button
                 className={item.id === activeStockId ? "stock-picker-item active" : "stock-picker-item"}
                 key={item.id ?? item.ts_code}
@@ -175,7 +181,16 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
             ))}
             {stocks.length === 0 ? <div className="empty-state">关注池暂无股票</div> : null}
           </div>
-        </aside>
+          {stocks.length > 8 ? (
+            <button
+              className="secondary-button stock-picker-toggle"
+              onClick={() => setIsPickerExpanded((value) => !value)}
+              type="button"
+            >
+              {isPickerExpanded ? "收起股票" : "展开全部"}
+            </button>
+          ) : null}
+        </section>
 
         <div className="stock-detail-main">
           <section className="panel">
@@ -199,8 +214,9 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
           </section>
 
           <div className="kline-grid">
-            <KlineChart title="过去一段时间日 K 线" history={daily} />
-            <KlineChart title="过去一年周 K 线" history={weekly} />
+            <KlineChart title="过去六个月日 K 线" history={daily} />
+            <KlineChart title="过去两年周 K 线" history={weekly} />
+            <KlineChart title="过去十年月 K 线" history={monthly} />
           </div>
         </div>
       </section>

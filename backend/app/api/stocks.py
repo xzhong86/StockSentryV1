@@ -108,7 +108,7 @@ def get_stock_history(
     today = date.today()
 
     if period == "daily":
-        start_date = today - timedelta(days=180)
+        start_date = today - timedelta(days=183)
         provider_result = provider_manager.call(
             "get_daily_quotes",
             stock.ts_code,
@@ -116,15 +116,23 @@ def get_stock_history(
             end_date=today,
         )
     elif period == "weekly":
-        start_date = today - timedelta(days=370)
+        start_date = today - timedelta(days=730)
         provider_result = provider_manager.call(
             "get_weekly_quotes",
             stock.ts_code,
             start_date=start_date,
             end_date=today,
         )
+    elif period == "monthly":
+        start_date = today - timedelta(days=3650)
+        provider_result = provider_manager.call(
+            "get_monthly_quotes",
+            stock.ts_code,
+            start_date=start_date,
+            end_date=today,
+        )
     else:
-        raise HTTPException(status_code=422, detail="period must be daily or weekly")
+        raise HTTPException(status_code=422, detail="period must be daily, weekly or monthly")
 
     points = _normalize_kline_records(provider_result["data"])
     return StockHistoryResponse(

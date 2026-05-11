@@ -43,6 +43,21 @@ class AkShareProvider(MarketDataProvider):
         )
         return frame.to_dict("records")
 
+    def get_monthly_quotes(
+        self, ts_code: str, start_date: date | None = None, end_date: date | None = None
+    ) -> list[dict[str, Any]]:
+        import akshare as ak
+
+        symbol = ts_code.split(".")[0]
+        frame = ak.stock_zh_a_hist(
+            symbol=symbol,
+            period="monthly",
+            start_date=start_date.strftime("%Y%m%d") if start_date else "19900101",
+            end_date=end_date.strftime("%Y%m%d") if end_date else "20991231",
+            adjust="qfq",
+        )
+        return frame.to_dict("records")
+
     def get_realtime_quotes(self, ts_codes: list[str]) -> list[dict[str, Any]]:
         import akshare as ak
 

@@ -26,7 +26,7 @@ export type KlinePoint = {
 
 export type StockHistory = {
   stock: Stock;
-  period: "daily" | "weekly";
+  period: "daily" | "weekly" | "monthly";
   source: string;
   points: KlinePoint[];
 };
@@ -136,7 +136,7 @@ export function getStock(stockId: number) {
   return request<Stock>(`/stocks/${stockId}`);
 }
 
-export function getStockHistory(stockId: number, period: "daily" | "weekly") {
+export function getStockHistory(stockId: number, period: "daily" | "weekly" | "monthly") {
   return request<StockHistory>(`/stocks/${stockId}/history?period=${period}`);
 }
 

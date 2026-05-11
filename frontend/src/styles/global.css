@@ -417,7 +417,7 @@ td span {
 .readonly-list > div {
   display: grid;
   gap: 4px;
-  min-height: 52px;
+  min-height: 36px;
   border: 1px solid #edf0ea;
   border-radius: 8px;
   background: #f8faf5;
@@ -480,30 +480,45 @@ td span {
 
 .stock-detail-layout {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
   gap: 16px;
 }
 
 .stock-picker {
-  align-self: start;
+  min-width: 0;
 }
 
 .stock-picker-list {
+  --stock-picker-item-height: 36px;
   display: grid;
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
   gap: 8px;
 }
 
 .stock-picker-item {
-  display: grid;
-  gap: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--stock-picker-item-height);
   width: 100%;
   border: 1px solid #dfe4da;
   border-radius: 7px;
   background: #ffffff;
   color: #1f2522;
   cursor: pointer;
-  padding: 10px;
+  padding: 8px 10px;
   text-align: left;
+}
+
+.stock-picker-item strong,
+.stock-picker-item span {
+  min-width: 0;
+}
+
+.stock-picker-item strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stock-picker-item.active,
@@ -513,8 +528,14 @@ td span {
 }
 
 .stock-picker-item span {
+  flex: 0 0 auto;
   color: #6a746a;
   font-size: 12px;
+}
+
+.stock-picker-toggle {
+  margin-top: 12px;
+  width: 100%;
 }
 
 .stock-detail-main {
@@ -682,6 +703,7 @@ input, select {
   .workspace-grid,
   .table-grid,
   .stock-detail-layout,
+  .stock-picker-list,
   .report-list,
   .settings-grid,
   .config-row,

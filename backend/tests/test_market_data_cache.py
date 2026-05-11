@@ -1,6 +1,6 @@
 from datetime import date
 
-from app.providers.cache import MarketDataCache
+from app.providers.cache import QUOTE_METHOD_PERIODS, MarketDataCache
 
 
 def test_quote_cache_normalizes_and_reuses_vendor_records(tmp_path):
@@ -82,3 +82,7 @@ def test_quote_cache_misses_uncovered_ranges(tmp_path):
     )
 
     assert cached is None
+
+
+def test_quote_cache_supports_monthly_provider_method():
+    assert QUOTE_METHOD_PERIODS["get_monthly_quotes"] == "monthly"
