@@ -67,6 +67,11 @@ class AkShareProvider(MarketDataProvider):
             frame = frame[frame["代码"].isin(symbols)]
         return frame.to_dict("records")
 
+    def get_stock_daily_basic(
+        self, ts_codes: list[str], trade_date: date | None = None
+    ) -> list[dict[str, Any]]:
+        raise NotImplementedError("AkShare daily basic adapter is not configured yet")
+
     def get_trade_calendar(self, start_date: date, end_date: date) -> list[dict[str, Any]]:
         import akshare as ak
 

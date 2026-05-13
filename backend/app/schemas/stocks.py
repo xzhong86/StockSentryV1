@@ -18,6 +18,14 @@ class StockCandidate(SQLModel):
     industry: str | None = None
     area: str | None = None
     list_date: date | None = None
+    shares_outstanding: float | None = None
+    eps_ttm: float | None = None
+    revenue_ttm: float | None = None
+    net_income_ttm: float | None = None
+    book_value_per_share: float | None = None
+    dividend_per_share: float | None = None
+    roe: float | None = None
+    fundamentals_updated_at: datetime | None = None
     is_active: bool = True
     exists: bool = False
 
@@ -30,6 +38,14 @@ class StockCreate(SQLModel):
     industry: str | None = None
     area: str | None = None
     list_date: date | None = None
+    shares_outstanding: float | None = None
+    eps_ttm: float | None = None
+    revenue_ttm: float | None = None
+    net_income_ttm: float | None = None
+    book_value_per_share: float | None = None
+    dividend_per_share: float | None = None
+    roe: float | None = None
+    fundamentals_updated_at: datetime | None = None
     is_active: bool = True
 
 
@@ -42,6 +58,14 @@ class StockRead(SQLModel):
     industry: str | None = None
     area: str | None = None
     list_date: date | None = None
+    shares_outstanding: float | None = None
+    eps_ttm: float | None = None
+    revenue_ttm: float | None = None
+    net_income_ttm: float | None = None
+    book_value_per_share: float | None = None
+    dividend_per_share: float | None = None
+    roe: float | None = None
+    fundamentals_updated_at: datetime | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -63,6 +87,36 @@ class StockHistoryResponse(SQLModel):
     period: str
     source: str
     points: list[KlinePoint]
+
+
+class StockQuote(SQLModel):
+    price: float | None = None
+    change: float | None = None
+    change_percent: float | None = None
+    previous_close: float | None = None
+    open: float | None = None
+    day_high: float | None = None
+    day_low: float | None = None
+    volume: float | None = None
+    amount: float | None = None
+    fifty_two_week_high: float | None = None
+    fifty_two_week_low: float | None = None
+    trade_date: date | None = None
+    source: str
+
+
+class StockDerivedMetrics(SQLModel):
+    market_cap: float | None = None
+    pe_ttm: float | None = None
+    pb_ratio: float | None = None
+    ps_ratio: float | None = None
+    dividend_yield: float | None = None
+
+
+class StockSnapshotResponse(SQLModel):
+    stock: StockRead
+    quote: StockQuote
+    metrics: StockDerivedMetrics
 
 
 class StockBasicInfoRefreshResponse(SQLModel):

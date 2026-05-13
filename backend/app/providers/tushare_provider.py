@@ -28,6 +28,28 @@ STOCK_BASIC_FIELDS = ",".join(
     ]
 )
 
+DAILY_BASIC_FIELDS = ",".join(
+    [
+        "ts_code",
+        "trade_date",
+        "close",
+        "turnover_rate",
+        "volume_ratio",
+        "pe",
+        "pe_ttm",
+        "pb",
+        "ps",
+        "ps_ttm",
+        "dv_ratio",
+        "dv_ttm",
+        "total_share",
+        "float_share",
+        "free_share",
+        "total_mv",
+        "circ_mv",
+    ]
+)
+
 
 def _fmt_date(value: date | None) -> str | None:
     return value.strftime("%Y%m%d") if value else None
@@ -95,6 +117,24 @@ class TushareProvider(MarketDataProvider):
             end_date=_fmt_date(end_date),
         )
         return frame.to_dict("records")
+
+    def get_stock_daily_basic(
+        self, ts_codes: list[str], trade_date: date | None = None
+    ) -> list[dict[str, Any]]:
+        records: list[dict[str, Any]] = []
+        end_date = date.today()
+        start_date = end_date - timedelta(days=45)
+        for ts_code in ts_codes:
+            frame = self.pro.daily_basic(
+                ts_code=ts_code,
+                trade_date=_fmt_date(trade_date),
+                start_date=None if trade_date else _fmt_date(start_date),
+                end_date=None if trade_date else _fmt_date(end_date),
+                fields=DAILY_BASIC_FIELDS,
+            )
+            frame = frame.where(frame.notna(), None)
+            records.extend(_clean_record(record) for record in frame.to_dict("records"))
+        return records
 
     def get_trade_calendar(self, start_date: date, end_date: date) -> list[dict[str, Any]]:
         frame = self.pro.trade_cal(

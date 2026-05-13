@@ -15,9 +15,12 @@ from app.schemas.stocks import (
     StockBasicInfoRefreshResponse,
     StockCandidate,
     StockCreate,
+    StockDerivedMetrics,
     StockHistoryResponse,
     StockLookupRequest,
+    StockQuote,
     StockRead,
+    StockSnapshotResponse,
 )
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
@@ -99,6 +102,7 @@ def refresh_stock_basic_info(
     ).all()
     provider_result = provider_manager.call("get_stock_basic")
     basic_index = _build_stock_basic_index(provider_result["data"])
+    daily_basic_result = _fetch_daily_basic_index([stock.ts_code for stock in stocks])
 
     updated = 0
     unchanged = 0
@@ -112,6 +116,9 @@ def refresh_stock_basic_info(
             continue
 
         changed = _apply_stock_basic_info(stock, basic)
+        daily_basic = daily_basic_result["index"].get(stock.ts_code)
+        if daily_basic:
+            changed = _apply_stock_fundamentals(stock, daily_basic) or changed
         if changed:
             stock.updated_at = now
             session.add(stock)
@@ -123,12 +130,12 @@ def refresh_stock_basic_info(
         session.commit()
 
     return StockBasicInfoRefreshResponse(
-        source=provider_result["source"],
+        source=_join_sources(provider_result["source"], daily_basic_result["source"]),
         total=len(stocks),
         updated=updated,
         unchanged=unchanged,
         missing=missing,
-        errors=provider_result["errors"],
+        errors=[*provider_result["errors"], *daily_basic_result["errors"]],
     )
 
 
@@ -140,6 +147,38 @@ def get_stock(
 ):
     stock = _get_user_stock(session, stock_id, current_user.id)
     return stock
+
+
+@router.get("/{stock_id}/snapshot", response_model=StockSnapshotResponse)
+def get_stock_snapshot(
+    stock_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = _get_user_stock(session, stock_id, current_user.id)
+    today = date.today()
+    start_date = today - timedelta(days=370)
+    history_result = provider_manager.call(
+        "get_daily_quotes",
+        stock.ts_code,
+        start_date=start_date,
+        end_date=today,
+    )
+    points = _normalize_kline_records(history_result["data"])
+    latest_point = points[-1] if points else None
+
+    realtime_result = _fetch_realtime_quote(stock.ts_code)
+    quote = _build_quote(
+        realtime_result["record"],
+        latest_point,
+        points,
+        _join_sources(realtime_result["source"], history_result["source"]),
+    )
+    return StockSnapshotResponse(
+        stock=stock,
+        quote=quote,
+        metrics=_build_derived_metrics(stock, quote),
+    )
 
 
 @router.get("/{stock_id}/history", response_model=StockHistoryResponse)
@@ -212,6 +251,14 @@ def _stock_to_candidate(stock: Stock, exists: bool) -> StockCandidate:
         industry=stock.industry,
         area=stock.area,
         list_date=stock.list_date,
+        shares_outstanding=stock.shares_outstanding,
+        eps_ttm=stock.eps_ttm,
+        revenue_ttm=stock.revenue_ttm,
+        net_income_ttm=stock.net_income_ttm,
+        book_value_per_share=stock.book_value_per_share,
+        dividend_per_share=stock.dividend_per_share,
+        roe=stock.roe,
+        fundamentals_updated_at=stock.fundamentals_updated_at,
         is_active=stock.is_active,
         exists=exists,
     )
@@ -341,6 +388,144 @@ def _apply_stock_basic_info(stock: Stock, basic: dict[str, Any]) -> bool:
     return changed
 
 
+def _fetch_daily_basic_index(ts_codes: list[str]) -> dict[str, Any]:
+    if not ts_codes:
+        return {"source": None, "index": {}, "errors": []}
+    try:
+        result = provider_manager.call("get_stock_daily_basic", ts_codes)
+    except Exception as exc:  # noqa: BLE001 - fundamentals are additive data
+        return {"source": None, "index": {}, "errors": [{"source": "daily_basic", "error": str(exc)}]}
+
+    index: dict[str, dict[str, Any]] = {}
+    for record in result["data"]:
+        ts_code = str(record.get("ts_code") or "").strip().upper()
+        if not ts_code:
+            continue
+        existing = index.get(ts_code)
+        if existing is None or str(record.get("trade_date") or "") > str(existing.get("trade_date") or ""):
+            index[ts_code] = record
+    return {"source": result["source"], "index": index, "errors": result["errors"]}
+
+
+def _apply_stock_fundamentals(stock: Stock, daily_basic: dict[str, Any]) -> bool:
+    close = _to_float(daily_basic.get("close"))
+    total_share = _to_float(daily_basic.get("total_share"))
+    total_mv = _to_float(daily_basic.get("total_mv"))
+    pe_ttm = _to_float(daily_basic.get("pe_ttm"))
+    pb = _to_float(daily_basic.get("pb"))
+    ps_ttm = _to_float(daily_basic.get("ps_ttm") or daily_basic.get("ps"))
+    dv_ttm = _to_float(daily_basic.get("dv_ttm") or daily_basic.get("dv_ratio"))
+
+    values = {
+        "shares_outstanding": total_share * 10_000 if total_share is not None else None,
+        "eps_ttm": _safe_div(close, pe_ttm),
+        "book_value_per_share": _safe_div(close, pb),
+        "dividend_per_share": close * dv_ttm / 100 if close is not None and dv_ttm is not None else None,
+        "revenue_ttm": _safe_div(total_mv * 10_000, ps_ttm) if total_mv is not None else None,
+    }
+    if values["eps_ttm"] is not None and values["shares_outstanding"] is not None:
+        values["net_income_ttm"] = values["eps_ttm"] * values["shares_outstanding"]
+    else:
+        values["net_income_ttm"] = None
+
+    changed = False
+    for field, value in values.items():
+        if value is not None and getattr(stock, field) != value:
+            setattr(stock, field, value)
+            changed = True
+
+    trade_date = _parse_date(daily_basic.get("trade_date"))
+    if trade_date is not None:
+        updated_at = datetime.combine(trade_date, datetime.min.time())
+        if stock.fundamentals_updated_at != updated_at:
+            stock.fundamentals_updated_at = updated_at
+            changed = True
+
+    return changed
+
+
+def _fetch_realtime_quote(ts_code: str) -> dict[str, Any]:
+    try:
+        result = provider_manager.call("get_realtime_quotes", [ts_code])
+    except Exception as exc:  # noqa: BLE001 - daily kline fallback can still render the page
+        return {"source": None, "record": None, "errors": [{"source": "realtime", "error": str(exc)}]}
+    return {
+        "source": result["source"],
+        "record": result["data"][0] if result["data"] else None,
+        "errors": result["errors"],
+    }
+
+
+def _build_quote(
+    realtime: dict[str, Any] | None,
+    latest_point: KlinePoint | None,
+    points: list[KlinePoint],
+    source: str,
+) -> StockQuote:
+    price = _first_float(realtime, "最新价", "price", "close")
+    previous_close = _first_float(realtime, "昨收", "pre_close", "previous_close")
+    open_price = _first_float(realtime, "今开", "open")
+    day_high = _first_float(realtime, "最高", "high")
+    day_low = _first_float(realtime, "最低", "low")
+    change = _first_float(realtime, "涨跌额", "change")
+    change_percent = _first_float(realtime, "涨跌幅", "pct_chg", "change_percent")
+    volume = _first_float(realtime, "成交量", "volume", "vol")
+    amount = _first_float(realtime, "成交额", "amount")
+
+    if latest_point is not None:
+        price = price if price is not None else latest_point.close
+        open_price = open_price if open_price is not None else latest_point.open
+        day_high = day_high if day_high is not None else latest_point.high
+        day_low = day_low if day_low is not None else latest_point.low
+        volume = volume if volume is not None else latest_point.volume
+        amount = amount if amount is not None else latest_point.amount
+        change_percent = change_percent if change_percent is not None else latest_point.pct_chg
+
+    if change is None and price is not None and previous_close is not None:
+        change = price - previous_close
+    if change_percent is None and change is not None and previous_close not in (None, 0):
+        change_percent = change / previous_close * 100
+
+    highs = [point.high for point in points if point.high is not None]
+    lows = [point.low for point in points if point.low is not None]
+
+    return StockQuote(
+        price=price,
+        change=change,
+        change_percent=change_percent,
+        previous_close=previous_close,
+        open=open_price,
+        day_high=day_high,
+        day_low=day_low,
+        volume=volume,
+        amount=amount,
+        fifty_two_week_high=max(highs) if highs else None,
+        fifty_two_week_low=min(lows) if lows else None,
+        trade_date=latest_point.trade_date if latest_point else None,
+        source=source,
+    )
+
+
+def _build_derived_metrics(stock: Stock, quote: StockQuote) -> StockDerivedMetrics:
+    price = quote.price
+    market_cap = (
+        price * stock.shares_outstanding
+        if price is not None and stock.shares_outstanding is not None
+        else None
+    )
+    return StockDerivedMetrics(
+        market_cap=market_cap,
+        pe_ttm=_safe_div(price, stock.eps_ttm),
+        pb_ratio=_safe_div(price, stock.book_value_per_share),
+        ps_ratio=_safe_div(market_cap, stock.revenue_ttm),
+        dividend_yield=(
+            stock.dividend_per_share / price * 100
+            if stock.dividend_per_share is not None and price not in (None, 0)
+            else None
+        ),
+    )
+
+
 def _record_symbol(record: dict[str, Any]) -> str:
     value = record.get("symbol") or record.get("code") or record.get("代码")
     return str(value).strip().zfill(6) if value is not None else ""
@@ -410,3 +595,23 @@ def _to_float(value: Any) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _first_float(record: dict[str, Any] | None, *keys: str) -> float | None:
+    if not record:
+        return None
+    for key in keys:
+        value = _to_float(record.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def _safe_div(numerator: float | None, denominator: float | None) -> float | None:
+    if numerator is None or denominator in (None, 0):
+        return None
+    return numerator / denominator
+
+
+def _join_sources(*sources: str | None) -> str:
+    return "+".join(source for source in sources if source) or "unavailable"

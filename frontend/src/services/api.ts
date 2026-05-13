@@ -7,6 +7,14 @@ export type Stock = {
   industry?: string | null;
   area?: string | null;
   list_date?: string | null;
+  shares_outstanding?: number | null;
+  eps_ttm?: number | null;
+  revenue_ttm?: number | null;
+  net_income_ttm?: number | null;
+  book_value_per_share?: number | null;
+  dividend_per_share?: number | null;
+  roe?: number | null;
+  fundamentals_updated_at?: string | null;
   is_active?: boolean;
   created_at?: string;
   updated_at?: string;
@@ -32,6 +40,36 @@ export type StockHistory = {
   period: "daily" | "weekly" | "monthly";
   source: string;
   points: KlinePoint[];
+};
+
+export type StockQuote = {
+  price?: number | null;
+  change?: number | null;
+  change_percent?: number | null;
+  previous_close?: number | null;
+  open?: number | null;
+  day_high?: number | null;
+  day_low?: number | null;
+  volume?: number | null;
+  amount?: number | null;
+  fifty_two_week_high?: number | null;
+  fifty_two_week_low?: number | null;
+  trade_date?: string | null;
+  source: string;
+};
+
+export type StockDerivedMetrics = {
+  market_cap?: number | null;
+  pe_ttm?: number | null;
+  pb_ratio?: number | null;
+  ps_ratio?: number | null;
+  dividend_yield?: number | null;
+};
+
+export type StockSnapshot = {
+  stock: Stock;
+  quote: StockQuote;
+  metrics: StockDerivedMetrics;
 };
 
 export type User = {
@@ -150,6 +188,10 @@ export function getStock(stockId: number) {
 
 export function getStockHistory(stockId: number, period: "daily" | "weekly" | "monthly") {
   return request<StockHistory>(`/stocks/${stockId}/history?period=${period}`);
+}
+
+export function getStockSnapshot(stockId: number) {
+  return request<StockSnapshot>(`/stocks/${stockId}/snapshot`);
 }
 
 export function createStock(stock: Stock) {

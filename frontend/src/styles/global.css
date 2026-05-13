@@ -558,6 +558,36 @@ td span {
   min-width: 0;
 }
 
+.stock-info-sections {
+  display: grid;
+  gap: 14px;
+}
+
+.stock-info-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.stock-info-title span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  color: #6a746a;
+  font-size: 12px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.stock-info-title strong {
+  color: #1f2522;
+  font-size: 14px;
+  font-weight: 800;
+}
+
 .stock-meta-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -579,6 +609,7 @@ td span {
 .stock-meta-grid dd {
   margin: 5px 0 0;
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .kline-grid {

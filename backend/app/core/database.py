@@ -42,6 +42,22 @@ def _apply_sqlite_compat_migrations() -> None:
             columns = {column["name"] for column in inspector.get_columns(table_name)}
             if "user_id" not in columns:
                 connection.execute(text(f"ALTER TABLE {table_name} ADD COLUMN user_id INTEGER"))
+            if table_name == "stock":
+                stock_columns = {
+                    "shares_outstanding": "FLOAT",
+                    "eps_ttm": "FLOAT",
+                    "revenue_ttm": "FLOAT",
+                    "net_income_ttm": "FLOAT",
+                    "book_value_per_share": "FLOAT",
+                    "dividend_per_share": "FLOAT",
+                    "roe": "FLOAT",
+                    "fundamentals_updated_at": "DATETIME",
+                }
+                for column_name, column_type in stock_columns.items():
+                    if column_name not in columns:
+                        connection.execute(
+                            text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
+                        )
 
 
 def get_session() -> Generator[Session, None, None]:

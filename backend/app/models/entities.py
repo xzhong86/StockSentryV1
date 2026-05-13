@@ -29,6 +29,14 @@ class Stock(TimestampMixin, SQLModel, table=True):
     industry: str | None = None
     area: str | None = None
     list_date: date | None = None
+    shares_outstanding: float | None = None
+    eps_ttm: float | None = None
+    revenue_ttm: float | None = None
+    net_income_ttm: float | None = None
+    book_value_per_share: float | None = None
+    dividend_per_share: float | None = None
+    roe: float | None = None
+    fundamentals_updated_at: datetime | None = None
     is_active: bool = True
 
     watchlist_items: list["WatchlistItem"] = Relationship(back_populates="stock")

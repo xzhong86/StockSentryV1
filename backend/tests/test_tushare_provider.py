@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from app.providers.tushare_provider import STOCK_BASIC_FIELDS, TushareProvider
+from app.providers.tushare_provider import DAILY_BASIC_FIELDS, STOCK_BASIC_FIELDS, TushareProvider
 
 
 def _provider_with_cache(path, ttl_hours=24):
@@ -70,3 +70,16 @@ def test_stock_basic_requests_extended_fields():
         "act_ent_type",
     }:
         assert field in STOCK_BASIC_FIELDS
+
+
+def test_daily_basic_requests_core_snapshot_fields():
+    for field in {
+        "close",
+        "pe_ttm",
+        "pb",
+        "ps_ttm",
+        "dv_ttm",
+        "total_share",
+        "total_mv",
+    }:
+        assert field in DAILY_BASIC_FIELDS
