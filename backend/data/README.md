@@ -10,7 +10,7 @@ not be deleted as part of routine cleanup.
 
 Important files include:
 
-- `persistent/market_data_cache.sqlite3`: cached K-line market data used by all providers.
+- `persistent/market_data_cache.sqlite3`: cached K-line and daily basic market data used by all providers.
 - `persistent/tushare_stock_basic_cache.json`: cached Tushare `stock_basic` data.
 
 Remove files in `persistent/` only when intentionally resetting local market data

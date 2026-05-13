@@ -2,6 +2,8 @@ import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import pytest
+
 from app.providers.tushare_provider import DAILY_BASIC_FIELDS, STOCK_BASIC_FIELDS, TushareProvider
 
 
@@ -83,3 +85,10 @@ def test_daily_basic_requests_core_snapshot_fields():
         "total_mv",
     }:
         assert field in DAILY_BASIC_FIELDS
+
+
+def test_realtime_quotes_is_disabled_without_rt_k_permission(tmp_path):
+    provider = _provider_with_cache(tmp_path / "stock_basic.json")
+
+    with pytest.raises(NotImplementedError, match="rt_k"):
+        provider.get_realtime_quotes(["000001.SZ"])

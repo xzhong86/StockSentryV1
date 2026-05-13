@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import UTC, date, datetime
+import json
 from pathlib import Path
 from typing import Any
 
@@ -118,6 +119,92 @@ class MarketDataCache:
 
         return normalized
 
+    def get_daily_basic(
+        self,
+        ts_codes: list[str],
+        start_date: date,
+        end_date: date,
+    ) -> list[dict[str, Any]] | None:
+        normalized_codes = sorted({code.strip().upper() for code in ts_codes if code.strip()})
+        if not normalized_codes:
+            return []
+
+        with self._connect() as conn:
+            for ts_code in normalized_codes:
+                if not self._daily_basic_range_is_covered(conn, ts_code, start_date, end_date):
+                    return None
+
+            rows = conn.execute(
+                f"""
+                SELECT payload
+                FROM daily_basic_cache
+                WHERE ts_code IN ({",".join("?" for _ in normalized_codes)})
+                    AND trade_date BETWEEN ? AND ?
+                ORDER BY ts_code ASC, trade_date ASC
+                """,
+                (*normalized_codes, _fmt_date(start_date), _fmt_date(end_date)),
+            ).fetchall()
+
+        records: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                payload = json.loads(row["payload"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(payload, dict):
+                records.append(payload)
+        return records
+
+    def store_daily_basic(
+        self,
+        ts_codes: list[str],
+        start_date: date,
+        end_date: date,
+        source: str,
+        records: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        normalized_codes = sorted({code.strip().upper() for code in ts_codes if code.strip()})
+        normalized_records = _normalize_daily_basic_records(records)
+        fetched_at = datetime.now(UTC).isoformat(timespec="seconds")
+
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO daily_basic_cache (
+                    ts_code, trade_date, payload, source, fetched_at
+                )
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(ts_code, trade_date) DO UPDATE SET
+                    payload = excluded.payload,
+                    source = excluded.source,
+                    fetched_at = excluded.fetched_at
+                """,
+                [
+                    (
+                        record["ts_code"],
+                        record["trade_date"],
+                        json.dumps(record, ensure_ascii=False, sort_keys=True),
+                        source,
+                        fetched_at,
+                    )
+                    for record in normalized_records
+                ],
+            )
+            conn.executemany(
+                """
+                INSERT INTO daily_basic_fetch_ranges (
+                    ts_code, start_date, end_date, source, fetched_at
+                )
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                [
+                    (ts_code, _fmt_date(start_date), _fmt_date(end_date), source, fetched_at)
+                    for ts_code in normalized_codes
+                ],
+            )
+
+        return normalized_records
+
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path)
         conn.row_factory = sqlite3.Row
@@ -150,6 +237,30 @@ class MarketDataCache:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     ts_code TEXT NOT NULL,
                     period TEXT NOT NULL,
+                    start_date TEXT NOT NULL,
+                    end_date TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    fetched_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS daily_basic_cache (
+                    ts_code TEXT NOT NULL,
+                    trade_date TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    fetched_at TEXT NOT NULL,
+                    PRIMARY KEY (ts_code, trade_date)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS daily_basic_fetch_ranges (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts_code TEXT NOT NULL,
                     start_date TEXT NOT NULL,
                     end_date TEXT NOT NULL,
                     source TEXT NOT NULL,
@@ -194,6 +305,88 @@ class MarketDataCache:
             if covered_until is not None and covered_until >= target_end:
                 return True
 
+        if covered_until is None:
+            return False
+        return self._has_fresh_fetch_range(conn, "quote_fetch_ranges", ts_code, period, end_date)
+
+    def _daily_basic_range_is_covered(
+        self,
+        conn: sqlite3.Connection,
+        ts_code: str,
+        start_date: date,
+        end_date: date,
+    ) -> bool:
+        ranges = conn.execute(
+            """
+            SELECT start_date, end_date
+            FROM daily_basic_fetch_ranges
+            WHERE ts_code = ?
+            ORDER BY start_date ASC
+            """,
+            (ts_code,),
+        ).fetchall()
+        if not ranges:
+            return False
+
+        target_start = _fmt_date(start_date)
+        target_end = _fmt_date(end_date)
+        covered_until: str | None = None
+
+        for row in ranges:
+            row_start = row["start_date"]
+            row_end = row["end_date"]
+            if covered_until is None:
+                if row_start <= target_start <= row_end:
+                    covered_until = row_end
+            elif row_start <= covered_until:
+                covered_until = max(covered_until, row_end)
+
+            if covered_until is not None and covered_until >= target_end:
+                return True
+
+        if covered_until is None:
+            return False
+        return self._has_fresh_fetch_range(conn, "daily_basic_fetch_ranges", ts_code, "daily", end_date)
+
+    def _has_fresh_fetch_range(
+        self,
+        conn: sqlite3.Connection,
+        table: str,
+        ts_code: str,
+        period: str,
+        end_date: date,
+    ) -> bool:
+        period_clause = "AND period = ?" if table == "quote_fetch_ranges" else ""
+        params: tuple[Any, ...]
+        if period_clause:
+            params = (ts_code, period)
+        else:
+            params = (ts_code,)
+
+        row = conn.execute(
+            f"""
+            SELECT fetched_at
+            FROM {table}
+            WHERE ts_code = ? {period_clause}
+            ORDER BY fetched_at DESC
+            LIMIT 1
+            """,
+            params,
+        ).fetchone()
+        if row is None:
+            return False
+
+        fetched_at = _parse_datetime(row["fetched_at"])
+        if fetched_at is None:
+            return False
+
+        fetched_date = fetched_at.date()
+        if period == "daily":
+            return fetched_date >= end_date
+        if period == "weekly":
+            return fetched_date.isocalendar()[:2] == end_date.isocalendar()[:2]
+        if period == "monthly":
+            return fetched_date.year == end_date.year and fetched_date.month == end_date.month
         return False
 
 
@@ -228,6 +421,26 @@ def _normalize_quote_records(ts_code: str, records: list[dict[str, Any]]) -> lis
     return sorted(normalized, key=lambda item: item["trade_date"])
 
 
+def _normalize_daily_basic_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for record in records:
+        ts_code = str(record.get("ts_code") or "").strip().upper()
+        trade_date = _parse_date(record.get("trade_date"))
+        if not ts_code or trade_date is None:
+            continue
+
+        cleaned = {
+            key: _clean_json_value(value)
+            for key, value in record.items()
+            if isinstance(key, str)
+        }
+        cleaned["ts_code"] = ts_code
+        cleaned["trade_date"] = _fmt_date(trade_date)
+        normalized.append(cleaned)
+
+    return sorted(normalized, key=lambda item: (item["ts_code"], item["trade_date"]))
+
+
 def _parse_date(value: Any) -> date | None:
     if not value:
         return None
@@ -238,6 +451,18 @@ def _parse_date(value: Any) -> date | None:
         except ValueError:
             continue
     return None
+
+
+def _parse_datetime(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        return parsed.astimezone().replace(tzinfo=None)
+    return parsed
 
 
 def _fmt_date(value: date) -> str:
@@ -251,3 +476,13 @@ def _to_float(value: Any) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _clean_json_value(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, float) and value != value:
+        return None
+    if isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)

@@ -118,6 +118,10 @@ class TushareProvider(MarketDataProvider):
         )
         return frame.to_dict("records")
 
+    def get_realtime_quotes(self, ts_codes: list[str]) -> list[dict[str, Any]]:
+        raise NotImplementedError("Tushare rt_k realtime quote permission is not configured")
+
+
     def get_stock_daily_basic(
         self, ts_codes: list[str], trade_date: date | None = None
     ) -> list[dict[str, Any]]:

@@ -24,6 +24,12 @@ type StockDetailPageProps = {
   selectedStockId?: number | null;
 };
 
+const REALTIME_SNAPSHOT_STORAGE_KEY = "stocksentry.stockDetail.realtime";
+
+function readRealtimePreference() {
+  return localStorage.getItem(REALTIME_SNAPSHOT_STORAGE_KEY) === "true";
+}
+
 function formatNumber(value?: number | null) {
   if (value === null || value === undefined) {
     return "-";
@@ -235,6 +241,7 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
   const [weekly, setWeekly] = useState<StockHistory | null>(null);
   const [monthly, setMonthly] = useState<StockHistory | null>(null);
   const [snapshot, setSnapshot] = useState<StockSnapshot | null>(null);
+  const [isRealtimeEnabled, setIsRealtimeEnabled] = useState(readRealtimePreference);
   const [stockListError, setStockListError] = useState<string | null>(null);
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
   const [dailyError, setDailyError] = useState<string | null>(null);
@@ -281,7 +288,7 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
     setIsWeeklyLoading(true);
     setIsMonthlyLoading(true);
 
-    void getStockSnapshot(activeStockId)
+    void getStockSnapshot(activeStockId, isRealtimeEnabled)
       .then((stockSnapshot) => {
         if (!isCancelled) {
           setSnapshot(stockSnapshot);
@@ -352,7 +359,11 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
     return () => {
       isCancelled = true;
     };
-  }, [activeStockId]);
+  }, [activeStockId, isRealtimeEnabled]);
+
+  useEffect(() => {
+    localStorage.setItem(REALTIME_SNAPSHOT_STORAGE_KEY, String(isRealtimeEnabled));
+  }, [isRealtimeEnabled]);
 
   const activeListStock = useMemo(
     () => stocks.find((item) => item.id === activeStockId),
@@ -422,7 +433,18 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
                   </span>
                 ) : null}
               </div>
-              <span>{isSnapshotLoading ? "加载中" : activeSnapshot ? `${activeSnapshot.quote.source} · ${formatDate(activeSnapshot.quote.trade_date)}` : snapshotError ? "加载失败" : "等待数据"}</span>
+              <div className="stock-info-actions">
+                <label className="realtime-switch">
+                  <span>实时</span>
+                  <input
+                    checked={isRealtimeEnabled}
+                    onChange={(event) => setIsRealtimeEnabled(event.target.checked)}
+                    type="checkbox"
+                  />
+                  <span className="realtime-switch-track" aria-hidden="true" />
+                </label>
+                <span>{isSnapshotLoading ? "加载中" : activeSnapshot ? `${activeSnapshot.quote.source} · ${formatDate(activeSnapshot.quote.trade_date)}` : snapshotError ? "加载失败" : "等待数据"}</span>
+              </div>
             </div>
             {stock ? (
               <div className="stock-info-sections">

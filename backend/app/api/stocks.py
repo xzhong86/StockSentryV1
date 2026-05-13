@@ -1,4 +1,6 @@
+import logging
 from datetime import date, datetime, timedelta
+from time import perf_counter
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -24,6 +26,7 @@ from app.schemas.stocks import (
 )
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
+logger = logging.getLogger("uvicorn.error")
 
 
 @router.post("", response_model=StockRead)
@@ -152,10 +155,17 @@ def get_stock(
 @router.get("/{stock_id}/snapshot", response_model=StockSnapshotResponse)
 def get_stock_snapshot(
     stock_id: int,
+    realtime: bool = True,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
+    total_start = perf_counter()
+    lap_start = total_start
+    timings: dict[str, float] = {}
+
     stock = _get_user_stock(session, stock_id, current_user.id)
+    lap_start = _record_timing(timings, "get_stock", lap_start)
+
     today = date.today()
     start_date = today - timedelta(days=370)
     history_result = provider_manager.call(
@@ -164,20 +174,47 @@ def get_stock_snapshot(
         start_date=start_date,
         end_date=today,
     )
+    lap_start = _record_timing(timings, "daily_quotes", lap_start)
+
     points = _normalize_kline_records(history_result["data"])
     latest_point = points[-1] if points else None
+    lap_start = _record_timing(timings, "normalize_kline", lap_start)
 
-    realtime_result = _fetch_realtime_quote(stock.ts_code)
+    realtime_result = (
+        _fetch_realtime_quote(stock.ts_code)
+        if realtime
+        else {"source": None, "record": None, "errors": []}
+    )
+    lap_start = _record_timing(timings, "realtime_quote", lap_start)
+
     quote = _build_quote(
         realtime_result["record"],
         latest_point,
         points,
         _join_sources(realtime_result["source"], history_result["source"]),
     )
+    lap_start = _record_timing(timings, "build_quote", lap_start)
+    metrics = _build_derived_metrics(stock, quote)
+    _record_timing(timings, "build_metrics", lap_start)
+
+    logger.warning(
+        "stock_snapshot_timing stock_id=%s ts_code=%s total_ms=%.2f timings_ms=%s "
+        "history_source=%s realtime_enabled=%s realtime_source=%s points=%s errors=%s",
+        stock_id,
+        stock.ts_code,
+        (perf_counter() - total_start) * 1000,
+        {key: round(value, 2) for key, value in timings.items()},
+        history_result["source"],
+        realtime,
+        realtime_result["source"],
+        len(points),
+        [*history_result["errors"], *realtime_result["errors"]],
+    )
+
     return StockSnapshotResponse(
         stock=stock,
         quote=quote,
-        metrics=_build_derived_metrics(stock, quote),
+        metrics=metrics,
     )
 
 
@@ -262,6 +299,12 @@ def _stock_to_candidate(stock: Stock, exists: bool) -> StockCandidate:
         is_active=stock.is_active,
         exists=exists,
     )
+
+
+def _record_timing(timings: dict[str, float], label: str, started_at: float) -> float:
+    now = perf_counter()
+    timings[label] = (now - started_at) * 1000
+    return now
 
 
 def _get_user_stock(session: Session, stock_id: int, user_id: int) -> Stock:

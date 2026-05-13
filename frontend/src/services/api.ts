@@ -190,8 +190,8 @@ export function getStockHistory(stockId: number, period: "daily" | "weekly" | "m
   return request<StockHistory>(`/stocks/${stockId}/history?period=${period}`);
 }
 
-export function getStockSnapshot(stockId: number) {
-  return request<StockSnapshot>(`/stocks/${stockId}/snapshot`);
+export function getStockSnapshot(stockId: number, realtime = true) {
+  return request<StockSnapshot>(`/stocks/${stockId}/snapshot?realtime=${realtime ? "true" : "false"}`);
 }
 
 export function createStock(stock: Stock) {
