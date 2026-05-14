@@ -6,7 +6,6 @@ import {
   FileText,
   LayoutDashboard,
   Settings,
-  ShieldCheck,
   Search
 } from "lucide-react";
 import { useState } from "react";
@@ -15,7 +14,6 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { StrategiesPage } from "./pages/StrategiesPage";
 import { WatchlistPage } from "./pages/WatchlistPage";
 import { LoginPage } from "./pages/LoginPage";
 import { StockDetailPage } from "./pages/StockDetailPage";
@@ -26,7 +24,6 @@ const nav = [
   { id: "watchlist", label: "关注池", icon: ChartCandlestick },
   { id: "stock-detail", label: "个股", icon: Search },
   { id: "portfolio", label: "持仓", icon: BriefcaseBusiness },
-  { id: "strategies", label: "策略", icon: ShieldCheck },
   { id: "reports", label: "报告", icon: FileText },
   { id: "alerts", label: "提醒", icon: Bell },
   { id: "settings", label: "设置", icon: Settings }
@@ -91,7 +88,6 @@ export function App() {
         ) : null}
         {active === "stock-detail" ? <StockDetailPage selectedStockId={selectedStockId} /> : null}
         {active === "portfolio" ? <PortfolioPage /> : null}
-        {active === "strategies" ? <StrategiesPage /> : null}
         {active === "reports" ? <ReportsPage /> : null}
         {active === "alerts" ? <AlertsPage /> : null}
         {active === "settings" ? <SettingsPage /> : null}

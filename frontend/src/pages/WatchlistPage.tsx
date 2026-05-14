@@ -8,6 +8,7 @@ import {
   listStocks,
   lookupStock,
   refreshStockBasicInfo,
+  sortStocksByAttentionLevel,
   type Stock,
   type StockBasicInfoRefreshResult,
   type StockCandidate
@@ -74,7 +75,7 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
       const saved = candidate.exists ? candidate : await createStock(candidate);
       setStocks((current) => {
         const withoutDuplicate = current.filter((stock) => stock.id !== saved.id);
-        return [saved, ...withoutDuplicate];
+        return sortStocksByAttentionLevel([saved, ...withoutDuplicate]);
       });
       setCandidate(null);
       setQuery("");
@@ -203,7 +204,6 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
         <table>
           <thead>
             <tr>
-              <th>代码</th>
               <th>名称</th>
               <th>关注级别</th>
               <th>关注类型</th>
@@ -215,8 +215,7 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
           <tbody>
             {stocks.map((stock) => (
               <tr key={stock.id ?? stock.ts_code}>
-                <td><strong>{stock.ts_code}</strong><span>{stock.symbol}</span></td>
-                <td>{stock.name}</td>
+                <td><strong>{stock.name}</strong><span>{stock.ts_code}</span></td>
                 <td>{attentionLevelLabels[stock.attention_level ?? "medium"]}</td>
                 <td>{stock.focus_type || "-"}</td>
                 <td>{stock.industry || "-"}</td>

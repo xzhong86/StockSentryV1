@@ -200,6 +200,20 @@ const SESSION_STORAGE_KEY = "stocksentry.session";
 
 let currentToken: string | null = null;
 
+const attentionLevelRank: Record<NonNullable<Stock["attention_level"]>, number> = {
+  high: 3,
+  medium: 2,
+  low: 1
+};
+
+export function sortStocksByAttentionLevel<T extends Stock>(stocks: T[]) {
+  return [...stocks].sort((left, right) => {
+    const leftRank = attentionLevelRank[left.attention_level ?? "medium"];
+    const rightRank = attentionLevelRank[right.attention_level ?? "medium"];
+    return rightRank - leftRank;
+  });
+}
+
 export function setAuthToken(token: string | null) {
   currentToken = token;
 }
@@ -267,7 +281,7 @@ export function getMe() {
 }
 
 export function listStocks() {
-  return request<Stock[]>("/stocks");
+  return request<Stock[]>("/stocks").then(sortStocksByAttentionLevel);
 }
 
 export function listPortfolioStocks() {
