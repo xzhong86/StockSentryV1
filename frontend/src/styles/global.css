@@ -283,6 +283,21 @@ td span,
   margin-bottom: 16px;
 }
 
+.holding-summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.holding-summary .up {
+  color: #b3312b;
+}
+
+.holding-summary .down {
+  color: #2f7d5b;
+}
+
 .chart-box {
   height: 250px;
 }
@@ -912,9 +927,13 @@ textarea {
 }
 
 .attention-options {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  display: inline-grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: min(168px, 100%);
+  overflow: hidden;
+  border: 1px solid #d5dbd1;
+  border-radius: 7px;
+  background: #ffffff;
 }
 
 .attention-choice {
@@ -922,15 +941,17 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 40px;
+  min-height: 38px;
   margin-top: 0;
-  border: 1px solid #d5dbd1;
-  border-radius: 7px;
-  background: #ffffff;
+  border-right: 1px solid #d5dbd1;
+  background: transparent;
   color: #26352d;
   cursor: pointer;
   user-select: none;
+}
+
+.attention-choice:last-child {
+  border-right: 0;
 }
 
 .attention-choice input {
@@ -940,31 +961,15 @@ textarea {
   cursor: pointer;
 }
 
-.attention-choice span {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid #cfd8ce;
-  border-radius: 5px;
-  color: #ffffff;
-}
-
 .attention-choice:has(input:checked) {
-  border-color: #245c45;
-  background: #edf6ef;
-  color: #173528;
-  font-weight: 700;
-}
-
-.attention-choice:has(input:checked) span {
-  border-color: #245c45;
   background: #245c45;
+  color: #ffffff;
+  font-weight: 700;
 }
 
 .attention-choice:has(input:focus-visible) {
   outline: 2px solid #9fcab7;
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .dialog-actions {
@@ -984,11 +989,68 @@ textarea {
   align-items: center;
 }
 
+.trade-type-options {
+  display: inline-grid;
+  grid-template-columns: repeat(2, 1fr);
+  overflow: hidden;
+  border: 1px solid #d5dbd1;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.trade-type-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  margin-top: 0;
+  border-right: 1px solid #d5dbd1;
+  color: #26352d;
+  cursor: pointer;
+  user-select: none;
+}
+
+.trade-type-choice:last-child {
+  border-right: 0;
+}
+
+.trade-type-choice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.trade-type-choice:has(input:checked) {
+  background: #245c45;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.trade-type-choice:has(input:focus-visible) {
+  outline: 2px solid #9fcab7;
+  outline-offset: -2px;
+}
+
 .trade-add-button {
   display: inline-grid;
   place-items: center;
   width: 40px;
   padding: 0;
+}
+
+.trade-amount-preview {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  border: 1px solid #edf0ea;
+  border-radius: 7px;
+  background: #f6f7f4;
+  color: #566257;
+  font-size: 13px;
+  padding: 0 10px;
+  white-space: nowrap;
 }
 
 .trade-list {

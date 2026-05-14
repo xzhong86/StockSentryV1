@@ -127,6 +127,7 @@ export type HoldingProfile = {
   market_value?: number | null;
   profit_loss?: number | null;
   profit_loss_pct?: number | null;
+  broker?: string | null;
   position_note?: string | null;
   updated_at?: string | null;
 };
@@ -173,6 +174,7 @@ export type StockProfileUpdate = {
     quantity: number;
     average_cost: number;
     current_price?: number | null;
+    broker?: string | null;
     position_note?: string | null;
   };
 };

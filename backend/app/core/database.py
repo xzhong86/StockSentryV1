@@ -68,6 +68,15 @@ def _apply_sqlite_compat_migrations() -> None:
                         connection.execute(
                             text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
                         )
+            if table_name == "holding":
+                holding_columns = {
+                    "broker": "VARCHAR",
+                }
+                for column_name, column_type in holding_columns.items():
+                    if column_name not in columns:
+                        connection.execute(
+                            text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
+                        )
 
 
 def get_session() -> Generator[Session, None, None]:

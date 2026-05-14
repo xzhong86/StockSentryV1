@@ -1,9 +1,10 @@
-import { Check, Plus, Trash2, X } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   createStockTrade,
   deleteStockTrade,
   getStockProfile,
+  getStockSnapshot,
   updateStockProfile,
   type Stock,
   type StockProfile,
@@ -25,7 +26,7 @@ type ProfileForm = {
   analysis_report: string;
   quantity: string;
   average_cost: string;
-  current_price: string;
+  broker: string;
   position_note: string;
 };
 
@@ -34,7 +35,6 @@ type TradeForm = {
   trade_date: string;
   price: string;
   quantity: string;
-  fee: string;
   reason: string;
   note: string;
 };
@@ -48,7 +48,7 @@ const emptyProfileForm: ProfileForm = {
   analysis_report: "",
   quantity: "0",
   average_cost: "0",
-  current_price: "",
+  broker: "",
   position_note: ""
 };
 
@@ -58,7 +58,6 @@ function createEmptyTradeForm(): TradeForm {
     trade_date: new Date().toISOString().slice(0, 10),
     price: "",
     quantity: "",
-    fee: "0",
     reason: "",
     note: ""
   };
@@ -88,9 +87,7 @@ function profileToForm(profile: StockProfile): ProfileForm {
     analysis_report: profile.watchlist.analysis_report ?? "",
     quantity: String(profile.holding.quantity ?? 0),
     average_cost: String(profile.holding.average_cost ?? 0),
-    current_price: profile.holding.current_price === null || profile.holding.current_price === undefined
-      ? ""
-      : String(profile.holding.current_price),
+    broker: profile.holding.broker ?? "",
     position_note: profile.holding.position_note ?? ""
   };
 }
@@ -113,10 +110,18 @@ const attentionOptions: Array<{ label: string; value: ProfileForm["attention_lev
   { label: "高", value: "high" }
 ];
 
+const brokerOptions = ["广发证券", "中信证券", "招商证券", "华泰证券"];
+
+const tradeTypeOptions: Array<{ label: string; value: TradeForm["trade_type"] }> = [
+  { label: "买入", value: "buy" },
+  { label: "卖出", value: "sell" }
+];
+
 export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) {
   const [profile, setProfile] = useState<StockProfile | null>(null);
   const [profileForm, setProfileForm] = useState<ProfileForm>(emptyProfileForm);
   const [tradeForm, setTradeForm] = useState<TradeForm>(() => createEmptyTradeForm());
+  const [currentPrice, setCurrentPrice] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -153,13 +158,51 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
     };
   }, [stock?.id]);
 
+  useEffect(() => {
+    if (!stock?.id) {
+      return;
+    }
+    let isCancelled = false;
+    setCurrentPrice(null);
+    void getStockSnapshot(stock.id)
+      .then((snapshot) => {
+        if (!isCancelled) {
+          setCurrentPrice(snapshot.quote.price ?? null);
+        }
+      })
+      .catch(() => {
+        if (!isCancelled) {
+          setCurrentPrice(null);
+        }
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [stock?.id]);
+
+  const priceForHolding = currentPrice ?? profile?.holding.current_price ?? null;
+
+  const holdingStats = useMemo(() => {
+    const quantity = parseNumber(profileForm.quantity);
+    const averageCost = parseNumber(profileForm.average_cost);
+    const holdingAmount = quantity * averageCost;
+    const profitLoss = priceForHolding === null ? null : (priceForHolding - averageCost) * quantity;
+    const profitLossPct =
+      priceForHolding === null || averageCost <= 0 ? null : ((priceForHolding - averageCost) / averageCost) * 100;
+    return { holdingAmount, profitLoss, profitLossPct };
+  }, [priceForHolding, profileForm.average_cost, profileForm.quantity]);
+
   const holdingTone = useMemo(() => {
-    const value = profile?.holding.profit_loss ?? 0;
+    const value = holdingStats.profitLoss ?? 0;
     if (value === 0) {
       return undefined;
     }
     return value > 0 ? "up" : "down";
-  }, [profile?.holding.profit_loss]);
+  }, [holdingStats.profitLoss]);
+
+  const tradeAmount = useMemo(() => {
+    return parseNumber(tradeForm.price) * parseNumber(tradeForm.quantity);
+  }, [tradeForm.price, tradeForm.quantity]);
 
   if (!stock) {
     return null;
@@ -183,7 +226,8 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
         holding: {
           quantity: parseNumber(profileForm.quantity),
           average_cost: parseNumber(profileForm.average_cost),
-          current_price: profileForm.current_price ? parseNumber(profileForm.current_price) : null,
+          current_price: priceForHolding,
+          broker: profileForm.broker,
           position_note: profileForm.position_note
         }
       });
@@ -209,7 +253,7 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
         trade_date: tradeForm.trade_date,
         price: parseNumber(tradeForm.price),
         quantity: parseNumber(tradeForm.quantity),
-        fee: parseNumber(tradeForm.fee),
+        fee: 0,
         reason: tradeForm.reason,
         note: tradeForm.note
       });
@@ -293,9 +337,6 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
                           type="radio"
                           value={option.value}
                         />
-                        <span aria-hidden="true">
-                          {profileForm.attention_level === option.value ? <Check size={14} /> : null}
-                        </span>
                         {option.label}
                       </label>
                     ))}
@@ -357,8 +398,11 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
             <section className="profile-section">
               <div className="panel-title">
                 <h2>持仓情况</h2>
-                <span className={holdingTone}>
-                  浮动盈亏 {formatMoney(profile?.holding.profit_loss)}（{formatPercent(profile?.holding.profit_loss_pct)}）
+                <span className="holding-summary">
+                  持仓金额 {formatMoney(holdingStats.holdingAmount)}
+                  <span className={holdingTone}>
+                    浮动盈亏 {formatMoney(holdingStats.profitLoss)}（{formatPercent(holdingStats.profitLossPct)}）
+                  </span>
                 </span>
               </div>
               <div className="profile-grid">
@@ -369,6 +413,8 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
                     step="1"
                     type="number"
                     value={profileForm.quantity}
+                    onFocus={(event) => event.target.select()}
+                    onMouseUp={(event) => event.preventDefault()}
                     onChange={(event) => setProfileForm((current) => ({ ...current, quantity: event.target.value }))}
                   />
                 </label>
@@ -379,22 +425,26 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
                     step="0.001"
                     type="number"
                     value={profileForm.average_cost}
+                    onFocus={(event) => event.target.select()}
+                    onMouseUp={(event) => event.preventDefault()}
                     onChange={(event) =>
                       setProfileForm((current) => ({ ...current, average_cost: event.target.value }))
                     }
                   />
                 </label>
                 <label>
-                  当前价格
-                  <input
-                    min="0"
-                    step="0.001"
-                    type="number"
-                    value={profileForm.current_price}
-                    onChange={(event) =>
-                      setProfileForm((current) => ({ ...current, current_price: event.target.value }))
-                    }
-                  />
+                  所在券商
+                  <select
+                    value={profileForm.broker}
+                    onChange={(event) => setProfileForm((current) => ({ ...current, broker: event.target.value }))}
+                  >
+                    <option value="">未选择</option>
+                    {brokerOptions.map((broker) => (
+                      <option key={broker} value={broker}>
+                        {broker}
+                      </option>
+                    ))}
+                  </select>
                 </label>
               </div>
               <label>
@@ -416,18 +466,25 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
               <span>{profile?.trades.length ?? 0} 条</span>
             </div>
             <form className="trade-form" onSubmit={handleAddTrade}>
-              <select
-                value={tradeForm.trade_type}
-                onChange={(event) =>
-                  setTradeForm((current) => ({
-                    ...current,
-                    trade_type: event.target.value as TradeForm["trade_type"]
-                  }))
-                }
-              >
-                <option value="buy">买入</option>
-                <option value="sell">卖出</option>
-              </select>
+              <div className="trade-type-options">
+                {tradeTypeOptions.map((option) => (
+                  <label className="trade-type-choice" key={option.value}>
+                    <input
+                      checked={tradeForm.trade_type === option.value}
+                      name="trade-type"
+                      onChange={() =>
+                        setTradeForm((current) => ({
+                          ...current,
+                          trade_type: option.value
+                        }))
+                      }
+                      type="radio"
+                      value={option.value}
+                    />
+                    {option.label}
+                  </label>
+                ))}
+              </div>
               <input
                 type="date"
                 value={tradeForm.trade_date}
@@ -451,14 +508,7 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
                 value={tradeForm.quantity}
                 onChange={(event) => setTradeForm((current) => ({ ...current, quantity: event.target.value }))}
               />
-              <input
-                min="0"
-                placeholder="费用"
-                step="0.01"
-                type="number"
-                value={tradeForm.fee}
-                onChange={(event) => setTradeForm((current) => ({ ...current, fee: event.target.value }))}
-              />
+              <div className="trade-amount-preview">金额 {formatMoney(tradeAmount)}</div>
               <input
                 placeholder="原因"
                 value={tradeForm.reason}

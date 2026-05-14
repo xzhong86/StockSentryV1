@@ -235,6 +235,7 @@ def update_stock_profile(
         if holding.current_price is not None and holding.average_cost > 0
         else None
     )
+    holding.broker = _clean_optional_text(payload.holding.broker)
     holding.position_note = _clean_optional_text(payload.holding.position_note)
     holding.updated_at = utc_now()
 
@@ -481,6 +482,7 @@ def _build_holding_read(holding: Holding) -> HoldingRead:
         market_value=holding.market_value,
         profit_loss=holding.profit_loss,
         profit_loss_pct=holding.profit_loss_pct,
+        broker=holding.broker,
         position_note=holding.position_note,
         updated_at=holding.updated_at,
     )

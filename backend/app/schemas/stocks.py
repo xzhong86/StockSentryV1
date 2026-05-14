@@ -151,6 +151,7 @@ class HoldingRead(SQLModel):
     market_value: float | None = None
     profit_loss: float | None = None
     profit_loss_pct: float | None = None
+    broker: str | None = None
     position_note: str | None = None
     updated_at: datetime | None = None
 
@@ -159,6 +160,7 @@ class HoldingUpdate(SQLModel):
     quantity: int = 0
     average_cost: float = 0
     current_price: float | None = None
+    broker: str | None = None
     position_note: str | None = None
 
 
