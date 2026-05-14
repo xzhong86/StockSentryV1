@@ -120,6 +120,7 @@ const tradeTypeOptions: Array<{ label: string; value: TradeForm["trade_type"] }>
 export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) {
   const [profile, setProfile] = useState<StockProfile | null>(null);
   const [profileForm, setProfileForm] = useState<ProfileForm>(emptyProfileForm);
+  const [savedProfileForm, setSavedProfileForm] = useState<ProfileForm>(emptyProfileForm);
   const [tradeForm, setTradeForm] = useState<TradeForm>(() => createEmptyTradeForm());
   const [currentPrice, setCurrentPrice] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -140,7 +141,9 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
       .then((nextProfile) => {
         if (!isCancelled) {
           setProfile(nextProfile);
-          setProfileForm(profileToForm(nextProfile));
+          const nextForm = profileToForm(nextProfile);
+          setProfileForm(nextForm);
+          setSavedProfileForm(nextForm);
         }
       })
       .catch((err) => {
@@ -204,6 +207,10 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
     return parseNumber(tradeForm.price) * parseNumber(tradeForm.quantity);
   }, [tradeForm.price, tradeForm.quantity]);
 
+  const hasProfileChanges = useMemo(() => {
+    return JSON.stringify(profileForm) !== JSON.stringify(savedProfileForm);
+  }, [profileForm, savedProfileForm]);
+
   if (!stock) {
     return null;
   }
@@ -232,7 +239,9 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
         }
       });
       setProfile(nextProfile);
-      setProfileForm(profileToForm(nextProfile));
+      const nextForm = profileToForm(nextProfile);
+      setProfileForm(nextForm);
+      setSavedProfileForm(nextForm);
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存股票信息失败");
     } finally {
@@ -259,7 +268,6 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
       });
       const nextProfile = await getStockProfile(stock.id);
       setProfile(nextProfile);
-      setProfileForm(profileToForm(nextProfile));
       setTradeForm(createEmptyTradeForm());
     } catch (err) {
       setError(err instanceof Error ? err.message : "新增交易记录失败");
@@ -278,7 +286,6 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
       await deleteStockTrade(stock.id, tradeId);
       const nextProfile = await getStockProfile(stock.id);
       setProfile(nextProfile);
-      setProfileForm(profileToForm(nextProfile));
     } catch (err) {
       setError(err instanceof Error ? err.message : "删除交易记录失败");
     } finally {
@@ -297,7 +304,7 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
           <div className="dialog-header-actions">
             <button
               className="primary-button dialog-save-button"
-              disabled={isSaving || isLoading}
+              disabled={isSaving || isLoading || !hasProfileChanges}
               form="stock-profile-form"
               type="submit"
             >
