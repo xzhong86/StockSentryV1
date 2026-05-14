@@ -912,6 +912,10 @@ textarea {
   gap: 12px;
 }
 
+.holding-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .attention-field {
   display: grid;
   gap: 8px;

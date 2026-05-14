@@ -27,6 +27,7 @@ type ProfileForm = {
   quantity: string;
   average_cost: string;
   broker: string;
+  trade_strategy: string;
   position_note: string;
 };
 
@@ -49,6 +50,7 @@ const emptyProfileForm: ProfileForm = {
   quantity: "0",
   average_cost: "0",
   broker: "",
+  trade_strategy: "",
   position_note: ""
 };
 
@@ -88,6 +90,7 @@ function profileToForm(profile: StockProfile): ProfileForm {
     quantity: String(profile.holding.quantity ?? 0),
     average_cost: String(profile.holding.average_cost ?? 0),
     broker: profile.holding.broker ?? "",
+    trade_strategy: profile.holding.trade_strategy ?? "",
     position_note: profile.holding.position_note ?? ""
   };
 }
@@ -111,6 +114,8 @@ const attentionOptions: Array<{ label: string; value: ProfileForm["attention_lev
 ];
 
 const brokerOptions = ["广发证券", "中信证券", "招商证券", "华泰证券"];
+
+const tradeStrategyOptions = ["网格交易", "定价买入", "定价卖出", "批量买入", "批量卖出", "条件买入", "条件卖出"];
 
 const tradeTypeOptions: Array<{ label: string; value: TradeForm["trade_type"] }> = [
   { label: "买入", value: "buy" },
@@ -235,6 +240,7 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
           average_cost: parseNumber(profileForm.average_cost),
           current_price: priceForHolding,
           broker: profileForm.broker,
+          trade_strategy: profileForm.trade_strategy,
           position_note: profileForm.position_note
         }
       });
@@ -412,7 +418,7 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
                   </span>
                 </span>
               </div>
-              <div className="profile-grid">
+              <div className="profile-grid holding-grid">
                 <label>
                   持仓数量
                   <input
@@ -449,6 +455,22 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
                     {brokerOptions.map((broker) => (
                       <option key={broker} value={broker}>
                         {broker}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  交易策略
+                  <select
+                    value={profileForm.trade_strategy}
+                    onChange={(event) =>
+                      setProfileForm((current) => ({ ...current, trade_strategy: event.target.value }))
+                    }
+                  >
+                    <option value="">未选择</option>
+                    {tradeStrategyOptions.map((strategy) => (
+                      <option key={strategy} value={strategy}>
+                        {strategy}
                       </option>
                     ))}
                   </select>

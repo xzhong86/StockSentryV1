@@ -71,6 +71,7 @@ def _apply_sqlite_compat_migrations() -> None:
             if table_name == "holding":
                 holding_columns = {
                     "broker": "VARCHAR",
+                    "trade_strategy": "VARCHAR",
                 }
                 for column_name, column_type in holding_columns.items():
                     if column_name not in columns:

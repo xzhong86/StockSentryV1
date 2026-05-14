@@ -119,6 +119,7 @@ class Holding(SQLModel, table=True):
     profit_loss: float | None = None
     profit_loss_pct: float | None = None
     broker: str | None = None
+    trade_strategy: str | None = None
     position_note: str | None = None
     updated_at: datetime = Field(default_factory=utc_now)
 
