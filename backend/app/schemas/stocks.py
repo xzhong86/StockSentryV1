@@ -76,6 +76,20 @@ class StockListItem(StockRead):
     focus_type: str | None = None
 
 
+class StockPortfolioItem(StockRead):
+    holding_id: int | None = None
+    quantity: int = 0
+    average_cost: float = 0
+    current_price: float | None = None
+    change_percent: float | None = None
+    profit_loss: float | None = None
+    profit_loss_pct: float | None = None
+    broker: str | None = None
+    trade_strategy: str | None = None
+    trade_count: int = 0
+    is_past_holding: bool = False
+
+
 class KlinePoint(SQLModel):
     trade_date: date
     open: float

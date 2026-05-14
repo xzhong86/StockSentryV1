@@ -22,6 +22,7 @@ from app.schemas.stocks import (
     StockHistoryResponse,
     StockListItem,
     StockLookupRequest,
+    StockPortfolioItem,
     StockProfileRead,
     StockProfileUpdate,
     StockQuote,
@@ -161,6 +162,53 @@ def refresh_stock_basic_info(
         missing=missing,
         errors=[*provider_result["errors"], *daily_basic_result["errors"]],
     )
+
+
+@router.get("/portfolio", response_model=list[StockPortfolioItem])
+def list_portfolio_stocks(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    holdings = session.exec(
+        select(Holding).where(Holding.user_id == current_user.id)
+    ).all()
+    trades = session.exec(
+        select(TradeRecord).where(TradeRecord.user_id == current_user.id)
+    ).all()
+
+    holdings_by_stock_id = {holding.stock_id: holding for holding in holdings}
+    trade_counts_by_stock_id: dict[int, int] = {}
+    for trade in trades:
+        trade_counts_by_stock_id[trade.stock_id] = trade_counts_by_stock_id.get(trade.stock_id, 0) + 1
+
+    stock_ids = {
+        holding.stock_id
+        for holding in holdings
+        if holding.quantity > 0
+    } | set(trade_counts_by_stock_id)
+    if not stock_ids:
+        return []
+
+    stocks = session.exec(
+        select(Stock)
+        .where((Stock.user_id == current_user.id) & (Stock.id.in_(stock_ids)))
+        .order_by(Stock.id.desc())
+    ).all()
+    realtime_result = _fetch_realtime_quote_index([stock.ts_code for stock in stocks])
+    quote_by_symbol = {
+        _record_symbol(record): record
+        for record in realtime_result["records"]
+    }
+
+    return [
+        _build_portfolio_item(
+            stock,
+            holdings_by_stock_id.get(stock.id),
+            trade_counts_by_stock_id.get(stock.id, 0),
+            quote_by_symbol.get(stock.symbol),
+        )
+        for stock in stocks
+    ]
 
 
 @router.get("/{stock_id}", response_model=StockRead)
@@ -586,6 +634,64 @@ def _build_stock_list_item(
     )
 
 
+def _build_portfolio_item(
+    stock: Stock,
+    holding: Holding | None,
+    trade_count: int,
+    realtime: dict[str, Any] | None,
+) -> StockPortfolioItem:
+    quantity = holding.quantity if holding else 0
+    average_cost = holding.average_cost if holding else 0
+    current_price = _first_float(realtime, "最新价", "price", "close")
+    if current_price is None and holding:
+        current_price = holding.current_price
+
+    change_percent = _first_float(realtime, "涨跌幅", "pct_chg", "change_percent")
+    profit_loss = (
+        (current_price - average_cost) * quantity
+        if current_price is not None and quantity > 0
+        else None
+    )
+    profit_loss_pct = (
+        ((current_price - average_cost) / average_cost) * 100
+        if current_price is not None and quantity > 0 and average_cost > 0
+        else None
+    )
+
+    return StockPortfolioItem(
+        id=stock.id,
+        ts_code=stock.ts_code,
+        symbol=stock.symbol,
+        name=stock.name,
+        market=stock.market,
+        industry=stock.industry,
+        area=stock.area,
+        list_date=stock.list_date,
+        shares_outstanding=stock.shares_outstanding,
+        eps_ttm=stock.eps_ttm,
+        revenue_ttm=stock.revenue_ttm,
+        net_income_ttm=stock.net_income_ttm,
+        book_value_per_share=stock.book_value_per_share,
+        dividend_per_share=stock.dividend_per_share,
+        roe=stock.roe,
+        fundamentals_updated_at=stock.fundamentals_updated_at,
+        is_active=stock.is_active,
+        created_at=stock.created_at,
+        updated_at=stock.updated_at,
+        holding_id=holding.id if holding else None,
+        quantity=quantity,
+        average_cost=average_cost,
+        current_price=current_price,
+        change_percent=change_percent,
+        profit_loss=profit_loss,
+        profit_loss_pct=profit_loss_pct,
+        broker=holding.broker if holding else None,
+        trade_strategy=holding.trade_strategy if holding else None,
+        trade_count=trade_count,
+        is_past_holding=trade_count > 0 and quantity <= 0,
+    )
+
+
 def _record_timing(timings: dict[str, float], label: str, started_at: float) -> float:
     now = perf_counter()
     timings[label] = (now - started_at) * 1000
@@ -780,6 +886,20 @@ def _fetch_realtime_quote(ts_code: str) -> dict[str, Any]:
     return {
         "source": result["source"],
         "record": result["data"][0] if result["data"] else None,
+        "errors": result["errors"],
+    }
+
+
+def _fetch_realtime_quote_index(ts_codes: list[str]) -> dict[str, Any]:
+    if not ts_codes:
+        return {"source": None, "records": [], "errors": []}
+    try:
+        result = provider_manager.call("get_realtime_quotes", ts_codes)
+    except Exception as exc:  # noqa: BLE001 - stored holding data can still render the page
+        return {"source": None, "records": [], "errors": [{"source": "realtime", "error": str(exc)}]}
+    return {
+        "source": result["source"],
+        "records": result["data"],
         "errors": result["errors"],
     }
 

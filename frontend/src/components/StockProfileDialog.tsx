@@ -1,5 +1,5 @@
 import { Plus, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   createStockTrade,
   deleteStockTrade,
@@ -15,6 +15,7 @@ import {
 type StockProfileDialogProps = {
   stock: Stock | null;
   onClose: () => void;
+  initialSection?: "holding";
 };
 
 type ProfileForm = {
@@ -122,7 +123,7 @@ const tradeTypeOptions: Array<{ label: string; value: TradeForm["trade_type"] }>
   { label: "卖出", value: "sell" }
 ];
 
-export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) {
+export function StockProfileDialog({ stock, onClose, initialSection }: StockProfileDialogProps) {
   const [profile, setProfile] = useState<StockProfile | null>(null);
   const [profileForm, setProfileForm] = useState<ProfileForm>(emptyProfileForm);
   const [savedProfileForm, setSavedProfileForm] = useState<ProfileForm>(emptyProfileForm);
@@ -133,6 +134,8 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
   const [isSaving, setIsSaving] = useState(false);
   const [isAddingTrade, setIsAddingTrade] = useState(false);
   const [deletingTradeId, setDeletingTradeId] = useState<number | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const holdingSectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!stock?.id) {
@@ -165,6 +168,20 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
       isCancelled = true;
     };
   }, [stock?.id]);
+
+  useEffect(() => {
+    if (!stock?.id || isLoading || !profile) {
+      return;
+    }
+    const frameId = window.requestAnimationFrame(() => {
+      if (initialSection === "holding") {
+        holdingSectionRef.current?.scrollIntoView({ block: "start" });
+      } else {
+        contentRef.current?.scrollTo({ top: 0 });
+      }
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [initialSection, isLoading, profile, stock?.id]);
 
   useEffect(() => {
     if (!stock?.id) {
@@ -325,7 +342,7 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
         {isLoading ? <div className="empty-state">加载中</div> : null}
         {error ? <p className="error-text dialog-error">{error}</p> : null}
 
-        <div className="stock-profile-content">
+        <div className="stock-profile-content" ref={contentRef}>
           <form className="profile-form" id="stock-profile-form" onSubmit={handleSave}>
             <section className="profile-section">
               <div className="panel-title">
@@ -408,7 +425,7 @@ export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) 
               </label>
             </section>
 
-            <section className="profile-section">
+            <section className="profile-section" ref={holdingSectionRef}>
               <div className="panel-title">
                 <h2>持仓情况</h2>
                 <span className="holding-summary">

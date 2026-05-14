@@ -133,6 +133,20 @@ export type HoldingProfile = {
   updated_at?: string | null;
 };
 
+export type PortfolioStock = Stock & {
+  holding_id?: number | null;
+  quantity: number;
+  average_cost: number;
+  current_price?: number | null;
+  change_percent?: number | null;
+  profit_loss?: number | null;
+  profit_loss_pct?: number | null;
+  broker?: string | null;
+  trade_strategy?: string | null;
+  trade_count: number;
+  is_past_holding: boolean;
+};
+
 export type TradeRecord = {
   id: number;
   trade_type: "buy" | "sell";
@@ -254,6 +268,10 @@ export function getMe() {
 
 export function listStocks() {
   return request<Stock[]>("/stocks");
+}
+
+export function listPortfolioStocks() {
+  return request<PortfolioStock[]>("/stocks/portfolio");
 }
 
 export function getStock(stockId: number) {
