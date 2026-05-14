@@ -12,7 +12,7 @@ body {
   min-width: 320px;
 }
 
-button, input, select {
+button, input, select, textarea {
   font: inherit;
 }
 
@@ -204,6 +204,12 @@ h2 {
   background: #ffffff;
   color: #26352d;
   cursor: pointer;
+}
+
+.secondary-button svg,
+.primary-button svg,
+.danger-button svg {
+  vertical-align: -2px;
 }
 
 .metric-grid {
@@ -475,6 +481,9 @@ td span {
 }
 
 .table-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin-right: 8px;
 }
 
@@ -593,6 +602,14 @@ td span {
   flex: 0 0 auto;
   align-items: center;
   gap: 10px;
+}
+
+.stock-profile-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
 }
 
 .realtime-switch {
@@ -764,13 +781,238 @@ label {
   font-size: 13px;
 }
 
-input, select {
+input, select, textarea {
   min-height: 40px;
   border: 1px solid #d5dbd1;
   border-radius: 7px;
   padding: 0 10px;
   background: #ffffff;
   color: #1f2522;
+}
+
+textarea {
+  min-height: 84px;
+  padding: 10px;
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(23, 33, 28, 0.42);
+}
+
+.stock-profile-dialog {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(1080px, 100%);
+  max-height: min(880px, calc(100vh - 48px));
+  border: 1px solid #dfe4da;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 24px 80px rgba(23, 33, 28, 0.24);
+  overflow: hidden;
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid #edf0ea;
+  padding: 16px 18px;
+}
+
+.dialog-header h2 {
+  font-size: 18px;
+}
+
+.dialog-header span {
+  display: block;
+  margin-top: 4px;
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.dialog-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.dialog-save-button {
+  min-height: 34px;
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #dfe4da;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #26352d;
+  cursor: pointer;
+}
+
+.icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.danger-icon {
+  color: #9f2f2f;
+}
+
+.stock-profile-content {
+  display: grid;
+  gap: 16px;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px;
+}
+
+.profile-form {
+  display: grid;
+  gap: 16px;
+}
+
+.profile-section {
+  border: 1px solid #edf0ea;
+  border-radius: 8px;
+  background: #fbfcf8;
+  padding: 16px;
+}
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.attention-field {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  border: 0;
+  padding: 0;
+  color: #4d584e;
+  font-size: 13px;
+}
+
+.attention-field legend {
+  padding: 0;
+}
+
+.attention-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.attention-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  margin-top: 0;
+  border: 1px solid #d5dbd1;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #26352d;
+  cursor: pointer;
+  user-select: none;
+}
+
+.attention-choice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.attention-choice span {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #cfd8ce;
+  border-radius: 5px;
+  color: #ffffff;
+}
+
+.attention-choice:has(input:checked) {
+  border-color: #245c45;
+  background: #edf6ef;
+  color: #173528;
+  font-weight: 700;
+}
+
+.attention-choice:has(input:checked) span {
+  border-color: #245c45;
+  background: #245c45;
+}
+
+.attention-choice:has(input:focus-visible) {
+  outline: 2px solid #9fcab7;
+  outline-offset: 2px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.dialog-error {
+  margin: 12px 18px 0;
+}
+
+.trade-form {
+  display: grid;
+  grid-template-columns: 110px 150px repeat(3, minmax(92px, 1fr)) minmax(140px, 1.2fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.trade-add-button {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  padding: 0;
+}
+
+.trade-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.trade-row {
+  display: grid;
+  grid-template-columns: 64px 100px minmax(130px, 1fr) minmax(120px, 1fr) minmax(100px, 1fr) 40px;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  border: 1px solid #edf0ea;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 8px 10px;
+}
+
+.trade-row span {
+  color: #566257;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 980px) {
@@ -815,9 +1057,26 @@ input, select {
   .config-row,
   .stock-form,
   .stock-lookup-form,
+  .profile-form,
+  .profile-grid,
+  .trade-form,
+  .trade-row,
   .candidate-card,
   .candidate-card dl {
     grid-template-columns: 1fr;
+  }
+
+  .dialog-backdrop {
+    padding: 10px;
+  }
+
+  .stock-profile-dialog {
+    max-height: calc(100vh - 20px);
+  }
+
+  .stock-info-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
   }
 
   .candidate-actions {

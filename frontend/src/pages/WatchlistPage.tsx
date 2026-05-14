@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { FilePenLine } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
+import { StockProfileDialog } from "../components/StockProfileDialog";
 import {
   createStock,
   deleteStock,
@@ -15,6 +17,12 @@ type WatchlistPageProps = {
   onViewStock?: (stockId: number) => void;
 };
 
+const attentionLevelLabels: Record<NonNullable<Stock["attention_level"]>, string> = {
+  low: "低",
+  medium: "中",
+  high: "高"
+};
+
 export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
   const [stocks, setStocks] = useState<Stock[]>([]);
   const [query, setQuery] = useState("");
@@ -25,6 +33,7 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
   const [isRefreshingBasicInfo, setIsRefreshingBasicInfo] = useState(false);
   const [refreshResult, setRefreshResult] = useState<StockBasicInfoRefreshResult | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [profileStock, setProfileStock] = useState<Stock | null>(null);
 
   async function loadStocks() {
     try {
@@ -196,7 +205,8 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
             <tr>
               <th>代码</th>
               <th>名称</th>
-              <th>市场</th>
+              <th>关注级别</th>
+              <th>关注类型</th>
               <th>行业</th>
               <th>地区</th>
               <th>操作</th>
@@ -207,10 +217,21 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
               <tr key={stock.id ?? stock.ts_code}>
                 <td><strong>{stock.ts_code}</strong><span>{stock.symbol}</span></td>
                 <td>{stock.name}</td>
-                <td>{stock.market}</td>
+                <td>{attentionLevelLabels[stock.attention_level ?? "medium"]}</td>
+                <td>{stock.focus_type || "-"}</td>
                 <td>{stock.industry || "-"}</td>
                 <td>{stock.area || "-"}</td>
                 <td>
+                  <button
+                    className="secondary-button table-action"
+                    disabled={!stock.id}
+                    title="查看和编辑股票信息"
+                    onClick={() => setProfileStock(stock)}
+                    type="button"
+                  >
+                    <FilePenLine size={15} />
+                    信息
+                  </button>
                   <button
                     className="secondary-button table-action"
                     disabled={!stock.id}
@@ -238,6 +259,13 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
           </tbody>
         </table>
       </section>
+      <StockProfileDialog
+        stock={profileStock}
+        onClose={() => {
+          setProfileStock(null);
+          void loadStocks();
+        }}
+      />
     </>
   );
 }

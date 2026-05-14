@@ -96,9 +96,11 @@ class WatchlistItem(TimestampMixin, SQLModel, table=True):
     stock_id: int = Field(foreign_key="stock.id", index=True)
     group_id: int | None = Field(default=None, foreign_key="watchlistgroup.id")
     attention_level: AttentionLevel = AttentionLevel.MEDIUM
+    focus_type: str | None = None
     reason: str | None = None
     tags: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     note: str | None = None
+    analysis_report: str | None = None
     ai_profile_id: int | None = Field(default=None, foreign_key="aianalysisprofile.id")
 
     stock: Stock = Relationship(back_populates="watchlist_items")

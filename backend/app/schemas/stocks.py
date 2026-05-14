@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlmodel import SQLModel
+from sqlmodel import Field, SQLModel
 
 from app.models.enums import Market
 
@@ -71,6 +71,11 @@ class StockRead(SQLModel):
     updated_at: datetime
 
 
+class StockListItem(StockRead):
+    attention_level: str = "medium"
+    focus_type: str | None = None
+
+
 class KlinePoint(SQLModel):
     trade_date: date
     open: float
@@ -126,3 +131,73 @@ class StockBasicInfoRefreshResponse(SQLModel):
     unchanged: int
     missing: int
     errors: list[dict[str, str]] = []
+
+
+class WatchlistProfileRead(SQLModel):
+    id: int | None = None
+    attention_level: str = "medium"
+    focus_type: str | None = None
+    reason: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    note: str | None = None
+    analysis_report: str | None = None
+
+
+class HoldingRead(SQLModel):
+    id: int | None = None
+    quantity: int = 0
+    average_cost: float = 0
+    current_price: float | None = None
+    market_value: float | None = None
+    profit_loss: float | None = None
+    profit_loss_pct: float | None = None
+    position_note: str | None = None
+    updated_at: datetime | None = None
+
+
+class HoldingUpdate(SQLModel):
+    quantity: int = 0
+    average_cost: float = 0
+    current_price: float | None = None
+    position_note: str | None = None
+
+
+class TradeRecordRead(SQLModel):
+    id: int
+    trade_type: str
+    trade_date: date
+    price: float
+    quantity: int
+    amount: float
+    fee: float = 0
+    reason: str | None = None
+    note: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class TradeRecordCreate(SQLModel):
+    trade_type: str
+    trade_date: date
+    price: float
+    quantity: int
+    fee: float = 0
+    reason: str | None = None
+    note: str | None = None
+
+
+class StockProfileRead(SQLModel):
+    stock: StockRead
+    watchlist: WatchlistProfileRead
+    holding: HoldingRead
+    trades: list[TradeRecordRead]
+
+
+class StockProfileUpdate(SQLModel):
+    attention_level: str = "medium"
+    focus_type: str | None = None
+    reason: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    note: str | None = None
+    analysis_report: str | None = None
+    holding: HoldingUpdate = Field(default_factory=HoldingUpdate)

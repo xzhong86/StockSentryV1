@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { FilePenLine } from "lucide-react";
 import {
   Bar,
   CartesianGrid,
@@ -10,6 +11,7 @@ import {
   YAxis
 } from "recharts";
 import { PageHeader } from "../components/PageHeader";
+import { StockProfileDialog } from "../components/StockProfileDialog";
 import {
   getStockSnapshot,
   getStockHistory,
@@ -251,6 +253,7 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
   const [isDailyLoading, setIsDailyLoading] = useState(false);
   const [isWeeklyLoading, setIsWeeklyLoading] = useState(false);
   const [isMonthlyLoading, setIsMonthlyLoading] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
 
   useEffect(() => {
     void listStocks()
@@ -434,6 +437,16 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
                 ) : null}
               </div>
               <div className="stock-info-actions">
+                <button
+                  className="secondary-button stock-profile-entry"
+                  disabled={!stock}
+                  onClick={() => setIsProfileOpen(true)}
+                  title="查看和编辑股票信息"
+                  type="button"
+                >
+                  <FilePenLine size={15} />
+                  信息
+                </button>
                 <label className="realtime-switch">
                   <span>实时</span>
                   <input
@@ -518,6 +531,7 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
           </div>
         </div>
       </section>
+      <StockProfileDialog stock={isProfileOpen ? stock ?? null : null} onClose={() => setIsProfileOpen(false)} />
     </>
   );
 }

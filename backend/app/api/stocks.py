@@ -8,21 +8,28 @@ from sqlmodel import Session, select
 
 from app.api.deps import get_current_user
 from app.core.database import get_session
-from app.models import Stock, User
+from app.models import Holding, Stock, TradeRecord, User, WatchlistItem
 from app.models.base import utc_now
-from app.models.enums import Market
+from app.models.enums import AttentionLevel, Market, TradeType
 from app.providers.manager import provider_manager
 from app.schemas.stocks import (
+    HoldingRead,
     KlinePoint,
     StockBasicInfoRefreshResponse,
     StockCandidate,
     StockCreate,
     StockDerivedMetrics,
     StockHistoryResponse,
+    StockListItem,
     StockLookupRequest,
+    StockProfileRead,
+    StockProfileUpdate,
     StockQuote,
     StockRead,
     StockSnapshotResponse,
+    TradeRecordCreate,
+    TradeRecordRead,
+    WatchlistProfileRead,
 )
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
@@ -51,16 +58,30 @@ def create_stock(
     return stock
 
 
-@router.get("", response_model=list[StockRead])
+@router.get("", response_model=list[StockListItem])
 def list_stocks(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    return session.exec(
+    stocks = session.exec(
         select(Stock)
         .where(Stock.user_id == current_user.id)
         .order_by(Stock.id.desc())
     ).all()
+    if not stocks:
+        return []
+
+    watchlist_items = session.exec(
+        select(WatchlistItem).where(
+            (WatchlistItem.user_id == current_user.id)
+            & (WatchlistItem.stock_id.in_([stock.id for stock in stocks if stock.id is not None]))
+        )
+    ).all()
+    watchlist_by_stock_id = {item.stock_id: item for item in watchlist_items}
+    return [
+        _build_stock_list_item(stock, watchlist_by_stock_id.get(stock.id))
+        for stock in stocks
+    ]
 
 
 @router.post("/lookup", response_model=StockCandidate)
@@ -150,6 +171,120 @@ def get_stock(
 ):
     stock = _get_user_stock(session, stock_id, current_user.id)
     return stock
+
+
+@router.get("/{stock_id}/profile", response_model=StockProfileRead)
+def get_stock_profile(
+    stock_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = _get_user_stock(session, stock_id, current_user.id)
+    watchlist = _get_or_create_watchlist_item(session, stock.id, current_user.id)
+    holding = _get_or_create_holding(session, stock.id, current_user.id)
+    trades = session.exec(
+        select(TradeRecord)
+        .where(
+            (TradeRecord.stock_id == stock.id)
+            & (TradeRecord.user_id == current_user.id)
+        )
+        .order_by(TradeRecord.trade_date.desc(), TradeRecord.id.desc())
+    ).all()
+
+    return StockProfileRead(
+        stock=stock,
+        watchlist=_build_watchlist_profile(watchlist),
+        holding=_build_holding_read(holding),
+        trades=[_build_trade_read(trade) for trade in trades],
+    )
+
+
+@router.put("/{stock_id}/profile", response_model=StockProfileRead)
+def update_stock_profile(
+    stock_id: int,
+    payload: StockProfileUpdate,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = _get_user_stock(session, stock_id, current_user.id)
+    watchlist = _get_or_create_watchlist_item(session, stock.id, current_user.id)
+    holding = _get_or_create_holding(session, stock.id, current_user.id)
+
+    watchlist.attention_level = _parse_attention_level(payload.attention_level)
+    watchlist.focus_type = _clean_optional_text(payload.focus_type)
+    watchlist.reason = _clean_optional_text(payload.reason)
+    watchlist.tags = [_normalize_tag(tag) for tag in payload.tags if _normalize_tag(tag)]
+    watchlist.note = _clean_optional_text(payload.note)
+    watchlist.analysis_report = _clean_optional_text(payload.analysis_report)
+
+    holding.quantity = max(payload.holding.quantity, 0)
+    holding.average_cost = max(payload.holding.average_cost, 0)
+    holding.current_price = payload.holding.current_price
+    holding.market_value = (
+        holding.quantity * holding.current_price
+        if holding.current_price is not None
+        else None
+    )
+    holding.profit_loss = (
+        (holding.current_price - holding.average_cost) * holding.quantity
+        if holding.current_price is not None
+        else None
+    )
+    holding.profit_loss_pct = (
+        ((holding.current_price - holding.average_cost) / holding.average_cost) * 100
+        if holding.current_price is not None and holding.average_cost > 0
+        else None
+    )
+    holding.position_note = _clean_optional_text(payload.holding.position_note)
+    holding.updated_at = utc_now()
+
+    session.add(watchlist)
+    session.add(holding)
+    session.commit()
+    return get_stock_profile(stock_id, session, current_user)
+
+
+@router.post("/{stock_id}/profile/trades", response_model=TradeRecordRead)
+def create_stock_trade(
+    stock_id: int,
+    payload: TradeRecordCreate,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = _get_user_stock(session, stock_id, current_user.id)
+    trade_type = _parse_trade_type(payload.trade_type)
+    trade = TradeRecord(
+        user_id=current_user.id,
+        stock_id=stock.id,
+        trade_type=trade_type,
+        trade_date=payload.trade_date,
+        price=max(payload.price, 0),
+        quantity=max(payload.quantity, 0),
+        amount=max(payload.price, 0) * max(payload.quantity, 0),
+        fee=max(payload.fee, 0),
+        reason=_clean_optional_text(payload.reason),
+        note=_clean_optional_text(payload.note),
+    )
+    session.add(trade)
+    session.commit()
+    session.refresh(trade)
+    return _build_trade_read(trade)
+
+
+@router.delete("/{stock_id}/profile/trades/{trade_id}")
+def delete_stock_trade(
+    stock_id: int,
+    trade_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = _get_user_stock(session, stock_id, current_user.id)
+    trade = session.get(TradeRecord, trade_id)
+    if not trade or trade.stock_id != stock.id or trade.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Trade record not found")
+    session.delete(trade)
+    session.commit()
+    return {"message": "Deleted"}
 
 
 @router.get("/{stock_id}/snapshot", response_model=StockSnapshotResponse)
@@ -273,9 +408,126 @@ def delete_stock(
     stock = session.get(Stock, stock_id)
     if not stock or stock.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Stock not found")
+    for model in (TradeRecord, Holding, WatchlistItem):
+        items = session.exec(
+            select(model).where(
+                (model.stock_id == stock.id)
+                & (model.user_id == current_user.id)
+            )
+        ).all()
+        for item in items:
+            session.delete(item)
     session.delete(stock)
     session.commit()
     return {"message": "Deleted"}
+
+
+def _get_or_create_watchlist_item(
+    session: Session,
+    stock_id: int,
+    user_id: int,
+) -> WatchlistItem:
+    item = session.exec(
+        select(WatchlistItem).where(
+            (WatchlistItem.stock_id == stock_id)
+            & (WatchlistItem.user_id == user_id)
+        )
+    ).first()
+    if item:
+        return item
+
+    item = WatchlistItem(stock_id=stock_id, user_id=user_id)
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return item
+
+
+def _get_or_create_holding(session: Session, stock_id: int, user_id: int) -> Holding:
+    holding = session.exec(
+        select(Holding).where(
+            (Holding.stock_id == stock_id)
+            & (Holding.user_id == user_id)
+        )
+    ).first()
+    if holding:
+        return holding
+
+    holding = Holding(stock_id=stock_id, user_id=user_id)
+    session.add(holding)
+    session.commit()
+    session.refresh(holding)
+    return holding
+
+
+def _build_watchlist_profile(item: WatchlistItem) -> WatchlistProfileRead:
+    return WatchlistProfileRead(
+        id=item.id,
+        attention_level=item.attention_level.value,
+        focus_type=item.focus_type,
+        reason=item.reason,
+        tags=item.tags,
+        note=item.note,
+        analysis_report=item.analysis_report,
+    )
+
+
+def _build_holding_read(holding: Holding) -> HoldingRead:
+    return HoldingRead(
+        id=holding.id,
+        quantity=holding.quantity,
+        average_cost=holding.average_cost,
+        current_price=holding.current_price,
+        market_value=holding.market_value,
+        profit_loss=holding.profit_loss,
+        profit_loss_pct=holding.profit_loss_pct,
+        position_note=holding.position_note,
+        updated_at=holding.updated_at,
+    )
+
+
+def _build_trade_read(trade: TradeRecord) -> TradeRecordRead:
+    return TradeRecordRead(
+        id=trade.id,
+        trade_type=trade.trade_type.value,
+        trade_date=trade.trade_date,
+        price=trade.price,
+        quantity=trade.quantity,
+        amount=trade.amount,
+        fee=trade.fee,
+        reason=trade.reason,
+        note=trade.note,
+        created_at=trade.created_at,
+        updated_at=trade.updated_at,
+    )
+
+
+def _parse_attention_level(value: str) -> AttentionLevel:
+    try:
+        return AttentionLevel(value)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="attention_level must be low, medium or high",
+        ) from exc
+
+
+def _parse_trade_type(value: str) -> TradeType:
+    try:
+        return TradeType(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="trade_type must be buy or sell") from exc
+
+
+def _clean_optional_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+def _normalize_tag(value: str) -> str:
+    return value.strip()
 
 
 def _stock_to_candidate(stock: Stock, exists: bool) -> StockCandidate:
@@ -298,6 +550,35 @@ def _stock_to_candidate(stock: Stock, exists: bool) -> StockCandidate:
         fundamentals_updated_at=stock.fundamentals_updated_at,
         is_active=stock.is_active,
         exists=exists,
+    )
+
+
+def _build_stock_list_item(
+    stock: Stock,
+    watchlist_item: WatchlistItem | None,
+) -> StockListItem:
+    return StockListItem(
+        id=stock.id,
+        ts_code=stock.ts_code,
+        symbol=stock.symbol,
+        name=stock.name,
+        market=stock.market,
+        industry=stock.industry,
+        area=stock.area,
+        list_date=stock.list_date,
+        shares_outstanding=stock.shares_outstanding,
+        eps_ttm=stock.eps_ttm,
+        revenue_ttm=stock.revenue_ttm,
+        net_income_ttm=stock.net_income_ttm,
+        book_value_per_share=stock.book_value_per_share,
+        dividend_per_share=stock.dividend_per_share,
+        roe=stock.roe,
+        fundamentals_updated_at=stock.fundamentals_updated_at,
+        is_active=stock.is_active,
+        created_at=stock.created_at,
+        updated_at=stock.updated_at,
+        attention_level=(watchlist_item.attention_level.value if watchlist_item else "medium"),
+        focus_type=watchlist_item.focus_type if watchlist_item else None,
     )
 
 

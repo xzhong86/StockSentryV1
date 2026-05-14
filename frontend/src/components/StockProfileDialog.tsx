@@ -1,0 +1,499 @@
+import { Check, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  createStockTrade,
+  deleteStockTrade,
+  getStockProfile,
+  updateStockProfile,
+  type Stock,
+  type StockProfile,
+  type StockProfileUpdate,
+  type TradeRecordCreate
+} from "../services/api";
+
+type StockProfileDialogProps = {
+  stock: Stock | null;
+  onClose: () => void;
+};
+
+type ProfileForm = {
+  attention_level: StockProfileUpdate["attention_level"];
+  focus_type: string;
+  reason: string;
+  tags: string;
+  note: string;
+  analysis_report: string;
+  quantity: string;
+  average_cost: string;
+  current_price: string;
+  position_note: string;
+};
+
+type TradeForm = {
+  trade_type: TradeRecordCreate["trade_type"];
+  trade_date: string;
+  price: string;
+  quantity: string;
+  fee: string;
+  reason: string;
+  note: string;
+};
+
+const emptyProfileForm: ProfileForm = {
+  attention_level: "medium",
+  focus_type: "",
+  reason: "",
+  tags: "",
+  note: "",
+  analysis_report: "",
+  quantity: "0",
+  average_cost: "0",
+  current_price: "",
+  position_note: ""
+};
+
+function createEmptyTradeForm(): TradeForm {
+  return {
+    trade_type: "buy",
+    trade_date: new Date().toISOString().slice(0, 10),
+    price: "",
+    quantity: "",
+    fee: "0",
+    reason: "",
+    note: ""
+  };
+}
+
+function formatMoney(value?: number | null) {
+  if (value === null || value === undefined) {
+    return "-";
+  }
+  return value.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+}
+
+function formatPercent(value?: number | null) {
+  if (value === null || value === undefined) {
+    return "-";
+  }
+  return `${value.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`;
+}
+
+function profileToForm(profile: StockProfile): ProfileForm {
+  return {
+    attention_level: profile.watchlist.attention_level,
+    focus_type: profile.watchlist.focus_type ?? "",
+    reason: profile.watchlist.reason ?? "",
+    tags: profile.watchlist.tags.join("，"),
+    note: profile.watchlist.note ?? "",
+    analysis_report: profile.watchlist.analysis_report ?? "",
+    quantity: String(profile.holding.quantity ?? 0),
+    average_cost: String(profile.holding.average_cost ?? 0),
+    current_price: profile.holding.current_price === null || profile.holding.current_price === undefined
+      ? ""
+      : String(profile.holding.current_price),
+    position_note: profile.holding.position_note ?? ""
+  };
+}
+
+function parseNumber(value: string) {
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue) ? numericValue : 0;
+}
+
+function splitTags(value: string) {
+  return value
+    .split(/[,\uFF0C]/)
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+}
+
+const attentionOptions: Array<{ label: string; value: ProfileForm["attention_level"] }> = [
+  { label: "低", value: "low" },
+  { label: "中", value: "medium" },
+  { label: "高", value: "high" }
+];
+
+export function StockProfileDialog({ stock, onClose }: StockProfileDialogProps) {
+  const [profile, setProfile] = useState<StockProfile | null>(null);
+  const [profileForm, setProfileForm] = useState<ProfileForm>(emptyProfileForm);
+  const [tradeForm, setTradeForm] = useState<TradeForm>(() => createEmptyTradeForm());
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isAddingTrade, setIsAddingTrade] = useState(false);
+  const [deletingTradeId, setDeletingTradeId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!stock?.id) {
+      return;
+    }
+    let isCancelled = false;
+    setIsLoading(true);
+    setError(null);
+    setProfile(null);
+    void getStockProfile(stock.id)
+      .then((nextProfile) => {
+        if (!isCancelled) {
+          setProfile(nextProfile);
+          setProfileForm(profileToForm(nextProfile));
+        }
+      })
+      .catch((err) => {
+        if (!isCancelled) {
+          setError(err instanceof Error ? err.message : "无法加载股票信息");
+        }
+      })
+      .finally(() => {
+        if (!isCancelled) {
+          setIsLoading(false);
+        }
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [stock?.id]);
+
+  const holdingTone = useMemo(() => {
+    const value = profile?.holding.profit_loss ?? 0;
+    if (value === 0) {
+      return undefined;
+    }
+    return value > 0 ? "up" : "down";
+  }, [profile?.holding.profit_loss]);
+
+  if (!stock) {
+    return null;
+  }
+
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!stock?.id) {
+      return;
+    }
+    setIsSaving(true);
+    setError(null);
+    try {
+      const nextProfile = await updateStockProfile(stock.id, {
+        attention_level: profileForm.attention_level,
+        focus_type: profileForm.focus_type,
+        reason: profileForm.reason,
+        tags: splitTags(profileForm.tags),
+        note: profileForm.note,
+        analysis_report: profileForm.analysis_report,
+        holding: {
+          quantity: parseNumber(profileForm.quantity),
+          average_cost: parseNumber(profileForm.average_cost),
+          current_price: profileForm.current_price ? parseNumber(profileForm.current_price) : null,
+          position_note: profileForm.position_note
+        }
+      });
+      setProfile(nextProfile);
+      setProfileForm(profileToForm(nextProfile));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存股票信息失败");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleAddTrade(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!stock?.id) {
+      return;
+    }
+    setIsAddingTrade(true);
+    setError(null);
+    try {
+      await createStockTrade(stock.id, {
+        trade_type: tradeForm.trade_type,
+        trade_date: tradeForm.trade_date,
+        price: parseNumber(tradeForm.price),
+        quantity: parseNumber(tradeForm.quantity),
+        fee: parseNumber(tradeForm.fee),
+        reason: tradeForm.reason,
+        note: tradeForm.note
+      });
+      const nextProfile = await getStockProfile(stock.id);
+      setProfile(nextProfile);
+      setProfileForm(profileToForm(nextProfile));
+      setTradeForm(createEmptyTradeForm());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "新增交易记录失败");
+    } finally {
+      setIsAddingTrade(false);
+    }
+  }
+
+  async function handleDeleteTrade(tradeId: number) {
+    if (!stock?.id) {
+      return;
+    }
+    setDeletingTradeId(tradeId);
+    setError(null);
+    try {
+      await deleteStockTrade(stock.id, tradeId);
+      const nextProfile = await getStockProfile(stock.id);
+      setProfile(nextProfile);
+      setProfileForm(profileToForm(nextProfile));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "删除交易记录失败");
+    } finally {
+      setDeletingTradeId(null);
+    }
+  }
+
+  return (
+    <div className="dialog-backdrop" role="presentation">
+      <section className="stock-profile-dialog" role="dialog" aria-modal="true" aria-label={`${stock.name} 股票信息`}>
+        <header className="dialog-header">
+          <div>
+            <h2>{stock.name}</h2>
+            <span>{stock.ts_code} · {stock.industry || "-"} · {stock.area || "-"}</span>
+          </div>
+          <div className="dialog-header-actions">
+            <button
+              className="primary-button dialog-save-button"
+              disabled={isSaving || isLoading}
+              form="stock-profile-form"
+              type="submit"
+            >
+              {isSaving ? "保存中" : "保存信息"}
+            </button>
+            <button className="icon-button" onClick={onClose} title="关闭" type="button">
+              <X size={18} />
+            </button>
+          </div>
+        </header>
+
+        {isLoading ? <div className="empty-state">加载中</div> : null}
+        {error ? <p className="error-text dialog-error">{error}</p> : null}
+
+        <div className="stock-profile-content">
+          <form className="profile-form" id="stock-profile-form" onSubmit={handleSave}>
+            <section className="profile-section">
+              <div className="panel-title">
+                <h2>关注信息</h2>
+                <span>标签、原因、备注与分析报告</span>
+              </div>
+              <div className="profile-grid">
+                <fieldset className="attention-field">
+                  <legend>关注级别</legend>
+                  <div className="attention-options">
+                    {attentionOptions.map((option) => (
+                      <label className="attention-choice" key={option.value}>
+                        <input
+                          checked={profileForm.attention_level === option.value}
+                          name="attention-level"
+                          onChange={() =>
+                            setProfileForm((current) => ({
+                              ...current,
+                              attention_level: option.value
+                            }))
+                          }
+                          type="radio"
+                          value={option.value}
+                        />
+                        <span aria-hidden="true">
+                          {profileForm.attention_level === option.value ? <Check size={14} /> : null}
+                        </span>
+                        {option.label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <label>
+                  关注类型
+                  <input
+                    list="focus-type-options"
+                    placeholder="价值投资 / 短期关注"
+                    value={profileForm.focus_type}
+                    onChange={(event) => setProfileForm((current) => ({ ...current, focus_type: event.target.value }))}
+                  />
+                  <datalist id="focus-type-options">
+                    <option value="价值投资" />
+                    <option value="短期关注" />
+                    <option value="下跌建仓" />
+                    <option value="等候清仓" />
+                    <option value="观察验证" />
+                  </datalist>
+                </label>
+                <label>
+                  标签
+                  <input
+                    placeholder="低估，分红，回调"
+                    value={profileForm.tags}
+                    onChange={(event) => setProfileForm((current) => ({ ...current, tags: event.target.value }))}
+                  />
+                </label>
+              </div>
+              <label>
+                关注原因
+                <textarea
+                  rows={3}
+                  value={profileForm.reason}
+                  onChange={(event) => setProfileForm((current) => ({ ...current, reason: event.target.value }))}
+                />
+              </label>
+              <label>
+                备注信息
+                <textarea
+                  rows={3}
+                  value={profileForm.note}
+                  onChange={(event) => setProfileForm((current) => ({ ...current, note: event.target.value }))}
+                />
+              </label>
+              <label>
+                分析报告
+                <textarea
+                  rows={8}
+                  value={profileForm.analysis_report}
+                  onChange={(event) =>
+                    setProfileForm((current) => ({ ...current, analysis_report: event.target.value }))
+                  }
+                />
+              </label>
+            </section>
+
+            <section className="profile-section">
+              <div className="panel-title">
+                <h2>持仓情况</h2>
+                <span className={holdingTone}>
+                  浮动盈亏 {formatMoney(profile?.holding.profit_loss)}（{formatPercent(profile?.holding.profit_loss_pct)}）
+                </span>
+              </div>
+              <div className="profile-grid">
+                <label>
+                  持仓数量
+                  <input
+                    min="0"
+                    step="1"
+                    type="number"
+                    value={profileForm.quantity}
+                    onChange={(event) => setProfileForm((current) => ({ ...current, quantity: event.target.value }))}
+                  />
+                </label>
+                <label>
+                  平均成本
+                  <input
+                    min="0"
+                    step="0.001"
+                    type="number"
+                    value={profileForm.average_cost}
+                    onChange={(event) =>
+                      setProfileForm((current) => ({ ...current, average_cost: event.target.value }))
+                    }
+                  />
+                </label>
+                <label>
+                  当前价格
+                  <input
+                    min="0"
+                    step="0.001"
+                    type="number"
+                    value={profileForm.current_price}
+                    onChange={(event) =>
+                      setProfileForm((current) => ({ ...current, current_price: event.target.value }))
+                    }
+                  />
+                </label>
+              </div>
+              <label>
+                持仓备注
+                <textarea
+                  rows={3}
+                  value={profileForm.position_note}
+                  onChange={(event) =>
+                    setProfileForm((current) => ({ ...current, position_note: event.target.value }))
+                  }
+                />
+              </label>
+            </section>
+          </form>
+
+          <section className="profile-section">
+            <div className="panel-title">
+              <h2>交易记录</h2>
+              <span>{profile?.trades.length ?? 0} 条</span>
+            </div>
+            <form className="trade-form" onSubmit={handleAddTrade}>
+              <select
+                value={tradeForm.trade_type}
+                onChange={(event) =>
+                  setTradeForm((current) => ({
+                    ...current,
+                    trade_type: event.target.value as TradeForm["trade_type"]
+                  }))
+                }
+              >
+                <option value="buy">买入</option>
+                <option value="sell">卖出</option>
+              </select>
+              <input
+                type="date"
+                value={tradeForm.trade_date}
+                onChange={(event) => setTradeForm((current) => ({ ...current, trade_date: event.target.value }))}
+              />
+              <input
+                min="0"
+                placeholder="价格"
+                required
+                step="0.001"
+                type="number"
+                value={tradeForm.price}
+                onChange={(event) => setTradeForm((current) => ({ ...current, price: event.target.value }))}
+              />
+              <input
+                min="0"
+                placeholder="数量"
+                required
+                step="1"
+                type="number"
+                value={tradeForm.quantity}
+                onChange={(event) => setTradeForm((current) => ({ ...current, quantity: event.target.value }))}
+              />
+              <input
+                min="0"
+                placeholder="费用"
+                step="0.01"
+                type="number"
+                value={tradeForm.fee}
+                onChange={(event) => setTradeForm((current) => ({ ...current, fee: event.target.value }))}
+              />
+              <input
+                placeholder="原因"
+                value={tradeForm.reason}
+                onChange={(event) => setTradeForm((current) => ({ ...current, reason: event.target.value }))}
+              />
+              <button className="secondary-button trade-add-button" disabled={isAddingTrade} title="添加交易" type="submit">
+                <Plus size={16} />
+              </button>
+            </form>
+            <div className="trade-list">
+              {profile?.trades.map((trade) => (
+                <div className="trade-row" key={trade.id}>
+                  <strong className={trade.trade_type === "buy" ? "up" : "down"}>
+                    {trade.trade_type === "buy" ? "买入" : "卖出"}
+                  </strong>
+                  <span>{trade.trade_date}</span>
+                  <span>{formatMoney(trade.price)} × {trade.quantity}</span>
+                  <span>金额 {formatMoney(trade.amount)}</span>
+                  <span>{trade.reason || "-"}</span>
+                  <button
+                    className="icon-button danger-icon"
+                    disabled={deletingTradeId === trade.id}
+                    onClick={() => void handleDeleteTrade(trade.id)}
+                    title="删除交易"
+                    type="button"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              ))}
+              {!isLoading && profile?.trades.length === 0 ? <div className="empty-state">暂无交易记录</div> : null}
+            </div>
+          </section>
+        </div>
+      </section>
+    </div>
+  );
+}

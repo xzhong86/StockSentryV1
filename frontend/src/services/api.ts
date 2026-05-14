@@ -15,6 +15,8 @@ export type Stock = {
   dividend_per_share?: number | null;
   roe?: number | null;
   fundamentals_updated_at?: string | null;
+  attention_level?: "low" | "medium" | "high";
+  focus_type?: string | null;
   is_active?: boolean;
   created_at?: string;
   updated_at?: string;
@@ -107,6 +109,74 @@ export type StockBasicInfoRefreshResult = {
   errors: Array<{ source: string; error: string }>;
 };
 
+export type WatchlistProfile = {
+  id?: number | null;
+  attention_level: "low" | "medium" | "high";
+  focus_type?: string | null;
+  reason?: string | null;
+  tags: string[];
+  note?: string | null;
+  analysis_report?: string | null;
+};
+
+export type HoldingProfile = {
+  id?: number | null;
+  quantity: number;
+  average_cost: number;
+  current_price?: number | null;
+  market_value?: number | null;
+  profit_loss?: number | null;
+  profit_loss_pct?: number | null;
+  position_note?: string | null;
+  updated_at?: string | null;
+};
+
+export type TradeRecord = {
+  id: number;
+  trade_type: "buy" | "sell";
+  trade_date: string;
+  price: number;
+  quantity: number;
+  amount: number;
+  fee: number;
+  reason?: string | null;
+  note?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TradeRecordCreate = {
+  trade_type: "buy" | "sell";
+  trade_date: string;
+  price: number;
+  quantity: number;
+  fee: number;
+  reason?: string | null;
+  note?: string | null;
+};
+
+export type StockProfile = {
+  stock: Stock;
+  watchlist: WatchlistProfile;
+  holding: HoldingProfile;
+  trades: TradeRecord[];
+};
+
+export type StockProfileUpdate = {
+  attention_level: "low" | "medium" | "high";
+  focus_type?: string | null;
+  reason?: string | null;
+  tags: string[];
+  note?: string | null;
+  analysis_report?: string | null;
+  holding: {
+    quantity: number;
+    average_cost: number;
+    current_price?: number | null;
+    position_note?: string | null;
+  };
+};
+
 const API_BASE = "/api/v1";
 const SESSION_STORAGE_KEY = "stocksentry.session";
 
@@ -192,6 +262,30 @@ export function getStockHistory(stockId: number, period: "daily" | "weekly" | "m
 
 export function getStockSnapshot(stockId: number, realtime = true) {
   return request<StockSnapshot>(`/stocks/${stockId}/snapshot?realtime=${realtime ? "true" : "false"}`);
+}
+
+export function getStockProfile(stockId: number) {
+  return request<StockProfile>(`/stocks/${stockId}/profile`);
+}
+
+export function updateStockProfile(stockId: number, profile: StockProfileUpdate) {
+  return request<StockProfile>(`/stocks/${stockId}/profile`, {
+    method: "PUT",
+    body: JSON.stringify(profile)
+  });
+}
+
+export function createStockTrade(stockId: number, trade: TradeRecordCreate) {
+  return request<TradeRecord>(`/stocks/${stockId}/profile/trades`, {
+    method: "POST",
+    body: JSON.stringify(trade)
+  });
+}
+
+export function deleteStockTrade(stockId: number, tradeId: number) {
+  return request<{ message: string }>(`/stocks/${stockId}/profile/trades/${tradeId}`, {
+    method: "DELETE"
+  });
 }
 
 export function createStock(stock: Stock) {
