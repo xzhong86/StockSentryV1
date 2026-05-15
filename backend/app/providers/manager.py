@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.providers.akshare_provider import AkShareProvider
 from app.providers.base import MarketDataProvider
 from app.providers.cache import QUOTE_METHOD_PERIODS, MarketDataCache
+from app.providers.finshare_provider import FinShareProvider
 from app.providers.tushare_provider import TushareProvider
 
 
@@ -16,7 +17,7 @@ PROVIDER_FAILURE_TTL_SECONDS = 60
 
 class ProviderManager:
     def __init__(self, providers: list[MarketDataProvider] | None = None) -> None:
-        self.providers = providers or [TushareProvider(), AkShareProvider()]
+        self.providers = providers or [TushareProvider(), FinShareProvider(), AkShareProvider()]
         self.cache = MarketDataCache(get_settings().market_data_cache_path)
         self._provider_failure_cache: dict[tuple[str, str], tuple[float, str]] = {}
 

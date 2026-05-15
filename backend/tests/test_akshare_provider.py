@@ -1,3 +1,7 @@
+import os
+
+import pytest
+
 from app.providers.akshare_provider import AkShareProvider
 
 
@@ -63,3 +67,30 @@ def test_realtime_quotes_reuse_recent_fetch_error():
             raise AssertionError("expected cached realtime fetch failure")
 
     assert calls == 1
+
+
+@pytest.mark.skipif(
+    os.getenv("RUN_LIVE_AKSHARE_TESTS") != "1",
+    reason="Set RUN_LIVE_AKSHARE_TESTS=1 to call the live AkShare Xueqiu API.",
+)
+def test_stock_individual_spot_xq_returns_realtime_quote():
+    import akshare as ak
+
+    try:
+        frame = ak.stock_individual_spot_xq(symbol="SH600000", timeout=10)
+    except KeyError as exc:
+        pytest.fail(f"Xueqiu realtime quote response did not contain expected field: {exc}")
+
+    records = dict(zip(frame["item"], frame["value"], strict=False))
+
+    assert not frame.empty
+    assert records["代码"] == "SH600000"
+    assert records["名称"]
+    assert records["现价"] is not None
+    assert records["昨收"] is not None
+    assert records["今开"] is not None
+    assert records["最高"] is not None
+    assert records["最低"] is not None
+    assert records["成交量"] is not None
+    assert records["成交额"] is not None
+    assert records["时间"]

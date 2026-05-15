@@ -2,6 +2,7 @@ import {
   Bell,
   Bot,
   BriefcaseBusiness,
+  Bug,
   ChartCandlestick,
   FileText,
   LayoutDashboard,
@@ -11,6 +12,7 @@ import {
 import { useState } from "react";
 import { AlertsPage } from "./pages/AlertsPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { DebugPage } from "./pages/DebugPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -26,6 +28,7 @@ const nav = [
   { id: "portfolio", label: "持仓", icon: BriefcaseBusiness },
   { id: "reports", label: "报告", icon: FileText },
   { id: "alerts", label: "提醒", icon: Bell },
+  { id: "debug", label: "调试", icon: Bug },
   { id: "settings", label: "设置", icon: Settings }
 ];
 
@@ -90,6 +93,7 @@ export function App() {
         {active === "portfolio" ? <PortfolioPage /> : null}
         {active === "reports" ? <ReportsPage /> : null}
         {active === "alerts" ? <AlertsPage /> : null}
+        {active === "debug" ? <DebugPage /> : null}
         {active === "settings" ? <SettingsPage /> : null}
         {active === "dashboard" ? <DashboardPage /> : null}
       </main>

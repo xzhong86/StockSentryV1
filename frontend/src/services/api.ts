@@ -195,6 +195,41 @@ export type StockProfileUpdate = {
   };
 };
 
+export type DataFetchDebugAttempt = {
+  attempt: number;
+  ok: boolean;
+  latency_ms: number;
+  source: string;
+  from_cache: boolean;
+  record_count?: number | null;
+  errors: Array<{ source: string; error: string }>;
+  error?: string | null;
+};
+
+export type DataFetchDebugTest = {
+  key: string;
+  label: string;
+  ok: boolean;
+  cache_expected: boolean;
+  cache_status: "hit" | "miss" | "failed" | "not_applicable";
+  attempts: DataFetchDebugAttempt[];
+};
+
+export type DataFetchDebugResult = {
+  stock: {
+    id: number;
+    ts_code: string;
+    symbol: string;
+    name: string;
+  };
+  range: {
+    start_date: string;
+    end_date: string;
+    days: number;
+  };
+  tests: DataFetchDebugTest[];
+};
+
 const API_BASE = "/api/v1";
 const SESSION_STORAGE_KEY = "stocksentry.session";
 
@@ -355,4 +390,12 @@ export function refreshStockBasicInfo() {
   return request<StockBasicInfoRefreshResult>("/stocks/basic-info/refresh", {
     method: "POST"
   });
+}
+
+export function runDataFetchDebug(stockId?: number | null, days = 30) {
+  const params = new URLSearchParams({ days: String(days) });
+  if (stockId) {
+    params.set("stock_id", String(stockId));
+  }
+  return request<DataFetchDebugResult>(`/debug/data-fetch?${params.toString()}`);
 }

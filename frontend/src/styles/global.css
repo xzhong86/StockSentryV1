@@ -405,6 +405,107 @@ td span {
   gap: 16px;
 }
 
+.debug-control-panel {
+  margin-bottom: 16px;
+}
+
+.debug-controls {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(160px, 220px) auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.debug-run-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 120px;
+}
+
+.debug-summary-grid {
+  margin-bottom: 16px;
+}
+
+.debug-test-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.debug-test-card {
+  display: grid;
+  gap: 12px;
+}
+
+.debug-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #6a746a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.debug-status.ready {
+  color: #245c45;
+}
+
+.debug-status.warning {
+  color: #9a6a1d;
+}
+
+.debug-status.missing {
+  color: #a24b2a;
+}
+
+.debug-cache-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.debug-attempt-list {
+  display: grid;
+  gap: 8px;
+}
+
+.debug-attempt-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) 80px minmax(90px, 1fr) 60px 58px;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  border: 1px solid #edf0ea;
+  border-radius: 7px;
+  background: #f8faf5;
+  padding: 9px 10px;
+}
+
+.debug-attempt-row span,
+.debug-attempt-row small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.debug-attempt-row small {
+  grid-column: 1 / -1;
+  color: #a24b2a;
+}
+
+.debug-attempt-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #4d584e;
+  font-weight: 700;
+}
+
 .config-list {
   display: grid;
   gap: 10px;
@@ -1142,6 +1243,9 @@ textarea {
   .stock-picker-list,
   .report-list,
   .settings-grid,
+  .debug-controls,
+  .debug-test-grid,
+  .debug-attempt-row,
   .config-row,
   .stock-form,
   .stock-lookup-form,
