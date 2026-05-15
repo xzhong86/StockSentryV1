@@ -127,6 +127,24 @@ class Holding(SQLModel, table=True):
     user: User | None = Relationship(back_populates="holdings")
 
 
+class HoldingHistory(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
+    stock_id: int = Field(foreign_key="stock.id", index=True)
+    holding_id: int | None = Field(default=None, foreign_key="holding.id", index=True)
+    quantity: int = 0
+    average_cost: float = 0
+    current_price: float | None = None
+    market_value: float | None = None
+    profit_loss: float | None = None
+    profit_loss_pct: float | None = None
+    broker: str | None = None
+    trade_strategy: str | None = None
+    position_note: str | None = None
+    previous_updated_at: datetime | None = None
+    changed_at: datetime = Field(default_factory=utc_now, index=True)
+
+
 class TradeRecord(TimestampMixin, SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     user_id: int | None = Field(default=None, foreign_key="user.id", index=True)

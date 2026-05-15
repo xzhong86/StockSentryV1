@@ -8,12 +8,13 @@ from sqlmodel import Session, select
 
 from app.api.deps import get_current_user
 from app.core.database import get_session
-from app.models import Holding, Stock, TradeRecord, User, WatchlistItem
+from app.models import Holding, HoldingHistory, Stock, TradeRecord, User, WatchlistItem
 from app.models.base import utc_now
 from app.models.enums import AttentionLevel, Market, TradeType
 from app.providers.manager import provider_manager
 from app.schemas.stocks import (
     HoldingRead,
+    HoldingHistoryRead,
     KlinePoint,
     StockBasicInfoRefreshResponse,
     StockCandidate,
@@ -230,6 +231,7 @@ def get_stock_profile(
     stock = _get_user_stock(session, stock_id, current_user.id)
     watchlist = _get_or_create_watchlist_item(session, stock.id, current_user.id)
     holding = _get_or_create_holding(session, stock.id, current_user.id)
+    holding_history = _list_holding_history(session, stock.id, current_user.id)
     trades = session.exec(
         select(TradeRecord)
         .where(
@@ -243,6 +245,10 @@ def get_stock_profile(
         stock=stock,
         watchlist=_build_watchlist_profile(watchlist),
         holding=_build_holding_read(holding),
+        holding_history=[
+            _build_holding_history_read(history)
+            for history in holding_history
+        ],
         trades=[_build_trade_read(trade) for trade in trades],
     )
 
@@ -265,28 +271,13 @@ def update_stock_profile(
     watchlist.note = _clean_optional_text(payload.note)
     watchlist.analysis_report = _clean_optional_text(payload.analysis_report)
 
-    holding.quantity = max(payload.holding.quantity, 0)
-    holding.average_cost = max(payload.holding.average_cost, 0)
-    holding.current_price = payload.holding.current_price
-    holding.market_value = (
-        holding.quantity * holding.current_price
-        if holding.current_price is not None
-        else None
-    )
-    holding.profit_loss = (
-        (holding.current_price - holding.average_cost) * holding.quantity
-        if holding.current_price is not None
-        else None
-    )
-    holding.profit_loss_pct = (
-        ((holding.current_price - holding.average_cost) / holding.average_cost) * 100
-        if holding.current_price is not None and holding.average_cost > 0
-        else None
-    )
-    holding.broker = _clean_optional_text(payload.holding.broker)
-    holding.trade_strategy = _clean_optional_text(payload.holding.trade_strategy)
-    holding.position_note = _clean_optional_text(payload.holding.position_note)
-    holding.updated_at = utc_now()
+    next_holding_values = _normalize_holding_update(payload.holding)
+    if _holding_has_changes(holding, next_holding_values):
+        changed_at = utc_now()
+        session.add(_build_holding_history(holding, changed_at))
+        for field_name, value in next_holding_values.items():
+            setattr(holding, field_name, value)
+        holding.updated_at = changed_at
 
     session.add(watchlist)
     session.add(holding)
@@ -510,6 +501,73 @@ def _get_or_create_holding(session: Session, stock_id: int, user_id: int) -> Hol
     return holding
 
 
+def _list_holding_history(
+    session: Session,
+    stock_id: int,
+    user_id: int,
+) -> list[HoldingHistory]:
+    return session.exec(
+        select(HoldingHistory)
+        .where(
+            (HoldingHistory.stock_id == stock_id)
+            & (HoldingHistory.user_id == user_id)
+        )
+        .order_by(HoldingHistory.changed_at.desc(), HoldingHistory.id.desc())
+    ).all()
+
+
+def _normalize_holding_update(payload: Any) -> dict[str, Any]:
+    quantity = max(payload.quantity, 0)
+    average_cost = max(payload.average_cost, 0)
+    current_price = payload.current_price
+    market_value = quantity * current_price if current_price is not None else None
+    profit_loss = (
+        (current_price - average_cost) * quantity
+        if current_price is not None
+        else None
+    )
+    profit_loss_pct = (
+        ((current_price - average_cost) / average_cost) * 100
+        if current_price is not None and average_cost > 0
+        else None
+    )
+    return {
+        "quantity": quantity,
+        "average_cost": average_cost,
+        "current_price": current_price,
+        "market_value": market_value,
+        "profit_loss": profit_loss,
+        "profit_loss_pct": profit_loss_pct,
+        "broker": _clean_optional_text(payload.broker),
+        "trade_strategy": _clean_optional_text(payload.trade_strategy),
+        "position_note": _clean_optional_text(payload.position_note),
+    }
+
+
+def _holding_has_changes(holding: Holding, next_values: dict[str, Any]) -> bool:
+    tracked_fields = ("quantity", "average_cost")
+    return any(getattr(holding, field_name) != next_values[field_name] for field_name in tracked_fields)
+
+
+def _build_holding_history(holding: Holding, changed_at: datetime) -> HoldingHistory:
+    return HoldingHistory(
+        user_id=holding.user_id,
+        stock_id=holding.stock_id,
+        holding_id=holding.id,
+        quantity=holding.quantity,
+        average_cost=holding.average_cost,
+        current_price=holding.current_price,
+        market_value=holding.market_value,
+        profit_loss=holding.profit_loss,
+        profit_loss_pct=holding.profit_loss_pct,
+        broker=holding.broker,
+        trade_strategy=holding.trade_strategy,
+        position_note=holding.position_note,
+        previous_updated_at=holding.updated_at,
+        changed_at=changed_at,
+    )
+
+
 def _build_watchlist_profile(item: WatchlistItem) -> WatchlistProfileRead:
     return WatchlistProfileRead(
         id=item.id,
@@ -535,6 +593,23 @@ def _build_holding_read(holding: Holding) -> HoldingRead:
         trade_strategy=holding.trade_strategy,
         position_note=holding.position_note,
         updated_at=holding.updated_at,
+    )
+
+
+def _build_holding_history_read(history: HoldingHistory) -> HoldingHistoryRead:
+    return HoldingHistoryRead(
+        id=history.id or 0,
+        quantity=history.quantity,
+        average_cost=history.average_cost,
+        current_price=history.current_price,
+        market_value=history.market_value,
+        profit_loss=history.profit_loss,
+        profit_loss_pct=history.profit_loss_pct,
+        broker=history.broker,
+        trade_strategy=history.trade_strategy,
+        position_note=history.position_note,
+        previous_updated_at=history.previous_updated_at,
+        changed_at=history.changed_at,
     )
 
 

@@ -171,6 +171,21 @@ class HoldingRead(SQLModel):
     updated_at: datetime | None = None
 
 
+class HoldingHistoryRead(SQLModel):
+    id: int
+    quantity: int = 0
+    average_cost: float = 0
+    current_price: float | None = None
+    market_value: float | None = None
+    profit_loss: float | None = None
+    profit_loss_pct: float | None = None
+    broker: str | None = None
+    trade_strategy: str | None = None
+    position_note: str | None = None
+    previous_updated_at: datetime | None = None
+    changed_at: datetime
+
+
 class HoldingUpdate(SQLModel):
     quantity: int = 0
     average_cost: float = 0
@@ -208,6 +223,7 @@ class StockProfileRead(SQLModel):
     stock: StockRead
     watchlist: WatchlistProfileRead
     holding: HoldingRead
+    holding_history: list[HoldingHistoryRead] = Field(default_factory=list)
     trades: list[TradeRecordRead]
 
 

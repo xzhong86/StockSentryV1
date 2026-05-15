@@ -133,6 +133,21 @@ export type HoldingProfile = {
   updated_at?: string | null;
 };
 
+export type HoldingHistory = {
+  id: number;
+  quantity: number;
+  average_cost: number;
+  current_price?: number | null;
+  market_value?: number | null;
+  profit_loss?: number | null;
+  profit_loss_pct?: number | null;
+  broker?: string | null;
+  trade_strategy?: string | null;
+  position_note?: string | null;
+  previous_updated_at?: string | null;
+  changed_at: string;
+};
+
 export type PortfolioStock = Stock & {
   holding_id?: number | null;
   quantity: number;
@@ -175,6 +190,7 @@ export type StockProfile = {
   stock: Stock;
   watchlist: WatchlistProfile;
   holding: HoldingProfile;
+  holding_history: HoldingHistory[];
   trades: TradeRecord[];
 };
 

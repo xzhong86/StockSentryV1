@@ -80,6 +80,36 @@ function formatPercent(value?: number | null) {
   return `${value.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`;
 }
 
+function formatDateTime(value?: string | null) {
+  if (!value) {
+    return "-";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
+function formatFullDateTime(value?: string | null) {
+  if (!value) {
+    return "暂无";
+  }
+  const date = new Date(value.replace(" ", "T"));
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  const pad = (numberValue: number) => String(numberValue).padStart(2, "0");
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}
+
 function profileToForm(profile: StockProfile): ProfileForm {
   return {
     attention_level: profile.watchlist.attention_level,
@@ -427,7 +457,10 @@ export function StockProfileDialog({ stock, onClose, initialSection }: StockProf
 
             <section className="profile-section" ref={holdingSectionRef}>
               <div className="panel-title">
-                <h2>持仓情况</h2>
+                <h2>
+                  持仓情况
+                  <small>（更新时间：{formatFullDateTime(profile?.holding.updated_at)}）</small>
+                </h2>
                 <span className="holding-summary">
                   持仓金额 {formatMoney(holdingStats.holdingAmount)}
                   <span className={holdingTone}>
@@ -505,6 +538,42 @@ export function StockProfileDialog({ stock, onClose, initialSection }: StockProf
               </label>
             </section>
           </form>
+
+          <section className="profile-section">
+            <div className="panel-title">
+              <h2>持仓历史</h2>
+              <span>{profile?.holding_history.length ?? 0} 条</span>
+            </div>
+            <div className="holding-history-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>变更时间</th>
+                    <th>原持仓数量</th>
+                    <th>原平均成本</th>
+                    <th>原券商</th>
+                    <th>原策略</th>
+                    <th>原备注</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {profile?.holding_history.map((history) => (
+                    <tr key={history.id}>
+                      <td>{formatDateTime(history.changed_at)}</td>
+                      <td>{history.quantity}</td>
+                      <td>{formatMoney(history.average_cost)}</td>
+                      <td>{history.broker || "-"}</td>
+                      <td>{history.trade_strategy || "-"}</td>
+                      <td>{history.position_note || "-"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!isLoading && profile?.holding_history.length === 0 ? (
+                <div className="empty-state">暂无持仓变更历史</div>
+              ) : null}
+            </div>
+          </section>
 
           <section className="profile-section">
             <div className="panel-title">

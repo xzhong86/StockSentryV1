@@ -283,6 +283,13 @@ td span,
   margin-bottom: 16px;
 }
 
+.panel-title h2 small {
+  color: #6a746a;
+  font-size: 12px;
+  font-weight: 500;
+  margin-left: 4px;
+}
+
 .holding-summary {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1037,6 +1044,26 @@ textarea {
 
 .holding-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.holding-grid input,
+.holding-grid select {
+  box-sizing: border-box;
+  height: 40px;
+  min-height: 40px;
+}
+
+.holding-history-table {
+  overflow-x: auto;
+}
+
+.holding-history-table table {
+  min-width: 720px;
+}
+
+.holding-history-table td:last-child {
+  max-width: 220px;
+  white-space: normal;
 }
 
 .attention-field {

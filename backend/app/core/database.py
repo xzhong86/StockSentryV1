@@ -78,6 +78,14 @@ def _apply_sqlite_compat_migrations() -> None:
                         connection.execute(
                             text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
                         )
+                if "updated_at" in columns:
+                    connection.execute(
+                        text(
+                            "UPDATE holding "
+                            "SET updated_at = '2026-05-14 12:00:00' "
+                            "WHERE quantity > 0 AND (updated_at IS NULL OR updated_at = '')"
+                        )
+                    )
 
 
 def get_session() -> Generator[Session, None, None]:
