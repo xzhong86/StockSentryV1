@@ -313,6 +313,7 @@ td span,
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  margin: 0;
   color: #657166;
   font-size: 12px;
   font-weight: 600;
@@ -325,6 +326,48 @@ td span,
   background: #ffffff;
   color: #26352d;
   padding: 0 10px;
+}
+
+.portfolio-summary {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid #dfe4da;
+  border-radius: 8px;
+  background: #fbfcf8;
+  overflow: hidden;
+}
+
+.portfolio-summary span {
+  display: grid;
+  gap: 3px;
+  min-width: 112px;
+  padding: 8px 12px;
+  color: #657166;
+  font-size: 12px;
+}
+
+.portfolio-summary span + span {
+  border-left: 1px solid #dfe4da;
+}
+
+.portfolio-summary strong {
+  color: #26352d;
+  font-size: 16px;
+  line-height: 1.15;
+}
+
+.portfolio-summary strong.up {
+  color: #b3312b;
+}
+
+.portfolio-summary strong.down {
+  color: #2f7d5b;
+}
+
+.portfolio-table-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
 }
 
 .chart-box {
@@ -1313,5 +1356,25 @@ textarea {
   .page-header {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .portfolio-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .portfolio-summary span {
+    min-width: 0;
+  }
+
+  .portfolio-summary span + span {
+    border-left: 1px solid #dfe4da;
+  }
+
+  .portfolio-table-controls {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
   }
 }

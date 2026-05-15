@@ -5,6 +5,11 @@ import { StockProfileDialog } from "../components/StockProfileDialog";
 import { listPortfolioStocks, type PortfolioStock } from "../services/api";
 
 type PortfolioSortKey = "profitLossPct" | "profitLoss" | "holdingAmount";
+type PortfolioSummary = {
+  totalAmount: number;
+  totalProfitLoss: number;
+  totalProfitLossPct: number | null;
+};
 
 function formatNumber(value?: number | null, digits = 2) {
   return typeof value === "number" ? value.toFixed(digits) : "-";
@@ -24,9 +29,23 @@ function getProfitLossPct(stock: PortfolioStock) {
   return ((stock.current_price - stock.average_cost) / stock.average_cost) * 100;
 }
 
+function getProfitLoss(stock: PortfolioStock) {
+  if (typeof stock.profit_loss === "number") {
+    return stock.profit_loss;
+  }
+  if (stock.current_price == null || stock.quantity <= 0) {
+    return null;
+  }
+  return (stock.current_price - stock.average_cost) * stock.quantity;
+}
+
 function getHoldingAmount(stock: PortfolioStock) {
   const price = stock.current_price ?? stock.average_cost;
   return stock.quantity > 0 && price > 0 ? stock.quantity * price : null;
+}
+
+function getCostAmount(stock: PortfolioStock) {
+  return stock.quantity > 0 && stock.average_cost > 0 ? stock.quantity * stock.average_cost : 0;
 }
 
 function sortPortfolioStocks(stocks: PortfolioStock[], sortKey: PortfolioSortKey) {
@@ -45,9 +64,20 @@ function getSortValue(stock: PortfolioStock, sortKey: PortfolioSortKey) {
     return getProfitLossPct(stock) ?? Number.NEGATIVE_INFINITY;
   }
   if (sortKey === "profitLoss") {
-    return stock.profit_loss ?? Number.NEGATIVE_INFINITY;
+    return getProfitLoss(stock) ?? Number.NEGATIVE_INFINITY;
   }
   return getHoldingAmount(stock) ?? Number.NEGATIVE_INFINITY;
+}
+
+function summarizePortfolio(stocks: PortfolioStock[]): PortfolioSummary {
+  const totalAmount = stocks.reduce((sum, stock) => sum + (getHoldingAmount(stock) ?? 0), 0);
+  const totalProfitLoss = stocks.reduce((sum, stock) => sum + (getProfitLoss(stock) ?? 0), 0);
+  const totalCost = stocks.reduce((sum, stock) => sum + getCostAmount(stock), 0);
+  return {
+    totalAmount,
+    totalProfitLoss,
+    totalProfitLossPct: totalCost > 0 ? (totalProfitLoss / totalCost) * 100 : null
+  };
 }
 
 export function PortfolioPage() {
@@ -56,11 +86,13 @@ export function PortfolioPage() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [sortKey, setSortKey] = useState<PortfolioSortKey>("holdingAmount");
+  const [isRealtimeEnabled, setIsRealtimeEnabled] = useState(false);
 
   async function loadPortfolioStocks() {
     try {
+      setIsLoading(true);
       setError(null);
-      setStocks(await listPortfolioStocks());
+      setStocks(await listPortfolioStocks(isRealtimeEnabled));
     } catch (err) {
       setError(err instanceof Error ? err.message : "无法加载持仓数据");
     } finally {
@@ -70,7 +102,7 @@ export function PortfolioPage() {
 
   useEffect(() => {
     void loadPortfolioStocks();
-  }, []);
+  }, [isRealtimeEnabled]);
 
   const currentHoldings = useMemo(
     () => sortPortfolioStocks(stocks.filter((stock) => !stock.is_past_holding), sortKey),
@@ -79,6 +111,10 @@ export function PortfolioPage() {
   const pastHoldings = useMemo(
     () => sortPortfolioStocks(stocks.filter((stock) => stock.is_past_holding), sortKey),
     [stocks, sortKey]
+  );
+  const portfolioSummary = useMemo(
+    () => summarizePortfolio(stocks.filter((stock) => !stock.is_past_holding)),
+    [stocks]
   );
 
   function renderRows(items: PortfolioStock[], emptyText: string) {
@@ -92,6 +128,7 @@ export function PortfolioPage() {
 
     return items.map((stock) => {
       const profitLossPct = getProfitLossPct(stock);
+      const profitLoss = getProfitLoss(stock);
       const holdingAmount = getHoldingAmount(stock);
       return (
         <tr key={stock.id ?? stock.ts_code}>
@@ -102,7 +139,7 @@ export function PortfolioPage() {
           <td>{formatNumber(stock.current_price)}</td>
           <td>{formatNumber(stock.average_cost)}</td>
           <td className={(profitLossPct ?? 0) >= 0 ? "up" : "down"}>{formatPercent(profitLossPct)}</td>
-          <td className={(stock.profit_loss ?? 0) >= 0 ? "up" : "down"}>{formatNumber(stock.profit_loss, 0)}</td>
+          <td className={(profitLoss ?? 0) >= 0 ? "up" : "down"}>{formatNumber(profitLoss, 0)}</td>
           <td>{formatNumber(holdingAmount, 0)}</td>
           <td>{stock.broker || "-"}</td>
           <td>{stock.trade_strategy || "-"}</td>
@@ -125,18 +162,52 @@ export function PortfolioPage() {
 
   return (
     <>
-      <PageHeader title="持仓" eyebrow="成本、盈亏与手动交易记录" action="记录交易" />
+      <PageHeader
+        title="持仓"
+        eyebrow="成本、盈亏与手动交易记录"
+        rightSlot={
+          <div className="portfolio-summary">
+            <span>
+              总收益率
+              <strong className={(portfolioSummary.totalProfitLossPct ?? 0) >= 0 ? "up" : "down"}>
+                {formatPercent(portfolioSummary.totalProfitLossPct)}
+              </strong>
+            </span>
+            <span>
+              总盈亏额
+              <strong className={portfolioSummary.totalProfitLoss >= 0 ? "up" : "down"}>
+                {formatNumber(portfolioSummary.totalProfitLoss, 0)}
+              </strong>
+            </span>
+            <span>
+              总持仓金额
+              <strong>{formatNumber(portfolioSummary.totalAmount, 0)}</strong>
+            </span>
+          </div>
+        }
+      />
       <section className="panel">
         <div className="panel-title">
           <h2>当前持仓</h2>
-          <label className="table-sort-control">
-            排序
-            <select value={sortKey} onChange={(event) => setSortKey(event.target.value as PortfolioSortKey)}>
-              <option value="holdingAmount">持仓金额</option>
-              <option value="profitLoss">浮动盈亏</option>
-              <option value="profitLossPct">收益率</option>
-            </select>
-          </label>
+          <div className="portfolio-table-controls">
+            <label className="realtime-switch">
+              <span>实时</span>
+              <input
+                checked={isRealtimeEnabled}
+                onChange={(event) => setIsRealtimeEnabled(event.target.checked)}
+                type="checkbox"
+              />
+              <span className="realtime-switch-track" aria-hidden="true" />
+            </label>
+            <label className="table-sort-control">
+              排序
+              <select value={sortKey} onChange={(event) => setSortKey(event.target.value as PortfolioSortKey)}>
+                <option value="holdingAmount">持仓金额</option>
+                <option value="profitLoss">浮动盈亏</option>
+                <option value="profitLossPct">收益率</option>
+              </select>
+            </label>
+          </div>
         </div>
         <div className="watchlist-meta">
           <span>{isLoading ? "加载中" : `${currentHoldings.length} 条当前持仓`}</span>

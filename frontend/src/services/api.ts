@@ -335,8 +335,8 @@ export function listStocks() {
   return request<Stock[]>("/stocks").then(sortStocksByAttentionLevel);
 }
 
-export function listPortfolioStocks() {
-  return request<PortfolioStock[]>("/stocks/portfolio");
+export function listPortfolioStocks(realtime = false) {
+  return request<PortfolioStock[]>(`/stocks/portfolio?realtime=${realtime ? "true" : "false"}`);
 }
 
 export function getStock(stockId: number) {

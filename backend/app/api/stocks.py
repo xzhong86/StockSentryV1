@@ -167,6 +167,7 @@ def refresh_stock_basic_info(
 
 @router.get("/portfolio", response_model=list[StockPortfolioItem])
 def list_portfolio_stocks(
+    realtime: bool = False,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -195,7 +196,11 @@ def list_portfolio_stocks(
         .where((Stock.user_id == current_user.id) & (Stock.id.in_(stock_ids)))
         .order_by(Stock.id.desc())
     ).all()
-    realtime_result = _fetch_realtime_quote_index([stock.ts_code for stock in stocks])
+    realtime_result = (
+        _fetch_realtime_quote_index([stock.ts_code for stock in stocks])
+        if realtime
+        else {"records": []}
+    )
     quote_by_symbol = {
         _record_symbol(record): record
         for record in realtime_result["records"]
