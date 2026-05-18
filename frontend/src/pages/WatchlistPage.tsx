@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { FilePenLine } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { StockProfileDialog } from "../components/StockProfileDialog";
@@ -69,6 +69,9 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
     if (!candidate) {
       return;
     }
+    if (isCandidateInWatchlist) {
+      return;
+    }
     setIsSaving(true);
     setError(null);
     try {
@@ -88,6 +91,10 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
 
   async function handleDelete(stock: Stock) {
     if (!stock.id) {
+      return;
+    }
+    const isConfirmed = window.confirm(`确定要从关注池删除 ${stock.name}（${stock.ts_code}）吗？`);
+    if (!isConfirmed) {
       return;
     }
     setDeletingId(stock.id);
@@ -124,6 +131,20 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
     }
     return Date.now() - new Date(stock.updated_at).getTime() > 1000 * 60 * 60 * 24 * 30;
   });
+  const isCandidateInWatchlist = useMemo(() => {
+    if (!candidate) {
+      return false;
+    }
+    if (candidate.exists) {
+      return true;
+    }
+    return stocks.some((stock) => {
+      if (candidate.id && stock.id === candidate.id) {
+        return true;
+      }
+      return stock.ts_code === candidate.ts_code || stock.symbol === candidate.symbol;
+    });
+  }, [candidate, stocks]);
 
   return (
     <>
@@ -163,8 +184,13 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
               <button className="secondary-button" type="button" onClick={() => setCandidate(null)}>
                 取消
               </button>
-              <button className="primary-button" disabled={isSaving} type="button" onClick={handleConfirm}>
-                {candidate.exists ? "加入列表" : "确认添加"}
+              <button
+                className="primary-button"
+                disabled={isSaving || isCandidateInWatchlist}
+                type="button"
+                onClick={handleConfirm}
+              >
+                {isCandidateInWatchlist ? "已关注" : "确认添加"}
               </button>
             </div>
           </article>
