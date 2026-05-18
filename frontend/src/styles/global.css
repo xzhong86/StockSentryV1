@@ -459,6 +459,178 @@ td span {
   margin-bottom: 16px;
 }
 
+.import-workbench {
+  margin-bottom: 16px;
+}
+
+.import-tabs {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(112px, 1fr));
+  gap: 4px;
+  margin-bottom: 16px;
+  border: 1px solid #d5dbd1;
+  border-radius: 8px;
+  background: #eef2ea;
+  padding: 4px;
+}
+
+.import-tabs button {
+  min-height: 38px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #4d584e;
+  cursor: pointer;
+  padding: 0 14px;
+  font-weight: 700;
+}
+
+.import-tabs button.active {
+  background: #ffffff;
+  color: #17211c;
+  box-shadow: 0 1px 3px rgba(23, 33, 28, 0.12);
+}
+
+.import-controls {
+  display: grid;
+  gap: 12px;
+  align-items: end;
+}
+
+.holding-import-controls,
+.trade-import-controls {
+  grid-template-columns: minmax(220px, 0.42fr) minmax(260px, 1fr) auto;
+}
+
+.import-controls label {
+  margin-top: 0;
+}
+
+.import-file-picker input {
+  padding-top: 8px;
+}
+
+.import-run-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 120px;
+}
+
+.import-preview-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.72fr) minmax(220px, 0.28fr);
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.import-image-preview {
+  display: grid;
+  place-items: center;
+  min-height: 280px;
+  border: 1px dashed #c9d3c8;
+  border-radius: 8px;
+  background: #f8faf5;
+  overflow: hidden;
+}
+
+.import-image-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+}
+
+.import-image-preview div {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: #6a746a;
+  font-size: 13px;
+}
+
+.import-status-panel {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.import-status-panel div {
+  display: grid;
+  gap: 4px;
+  border: 1px solid #edf0ea;
+  border-radius: 8px;
+  background: #fbfcf8;
+  padding: 12px;
+}
+
+.import-status-panel span {
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.import-status-panel strong {
+  overflow-wrap: anywhere;
+}
+
+.import-warning-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.import-warning-list span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #edd5b3;
+  border-radius: 7px;
+  background: #fffaf0;
+  color: #8b5a1d;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.import-table-wrap {
+  overflow-x: auto;
+}
+
+.import-table {
+  min-width: 960px;
+}
+
+.import-table input,
+.import-table select {
+  width: 100%;
+  min-width: 86px;
+}
+
+.import-table td:first-child input {
+  width: 18px;
+  min-width: 18px;
+}
+
+.import-state {
+  display: inline-flex;
+  width: max-content;
+  max-width: 190px;
+  border-radius: 6px;
+  padding: 5px 7px;
+  white-space: normal;
+}
+
+.import-state.ready {
+  background: #edf5e5;
+  color: #245c45;
+}
+
+.import-state.skipped {
+  background: #fff4f1;
+  color: #a24b2a;
+}
+
 .debug-controls {
   display: grid;
   grid-template-columns: minmax(220px, 1fr) minmax(160px, 220px) auto;
@@ -1314,6 +1486,8 @@ textarea {
   .report-list,
   .settings-grid,
   .debug-controls,
+  .import-controls,
+  .import-preview-grid,
   .debug-test-grid,
   .debug-attempt-row,
   .config-row,

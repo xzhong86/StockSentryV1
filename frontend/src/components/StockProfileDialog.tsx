@@ -235,7 +235,7 @@ export function StockProfileDialog({ stock, onClose, initialSection }: StockProf
     };
   }, [stock?.id]);
 
-  const priceForHolding = currentPrice ?? profile?.holding.current_price ?? null;
+  const priceForHolding = currentPrice;
 
   const holdingStats = useMemo(() => {
     const quantity = parseNumber(profileForm.quantity);
@@ -285,7 +285,6 @@ export function StockProfileDialog({ stock, onClose, initialSection }: StockProf
         holding: {
           quantity: parseNumber(profileForm.quantity),
           average_cost: parseNumber(profileForm.average_cost),
-          current_price: priceForHolding,
           broker: profileForm.broker,
           trade_strategy: profileForm.trade_strategy,
           position_note: profileForm.position_note

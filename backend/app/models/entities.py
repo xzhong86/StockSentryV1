@@ -114,10 +114,6 @@ class Holding(SQLModel, table=True):
     stock_id: int = Field(foreign_key="stock.id", index=True)
     quantity: int = 0
     average_cost: float = 0
-    current_price: float | None = None
-    market_value: float | None = None
-    profit_loss: float | None = None
-    profit_loss_pct: float | None = None
     broker: str | None = None
     trade_strategy: str | None = None
     position_note: str | None = None
@@ -134,10 +130,6 @@ class HoldingHistory(SQLModel, table=True):
     holding_id: int | None = Field(default=None, foreign_key="holding.id", index=True)
     quantity: int = 0
     average_cost: float = 0
-    current_price: float | None = None
-    market_value: float | None = None
-    profit_loss: float | None = None
-    profit_loss_pct: float | None = None
     broker: str | None = None
     trade_strategy: str | None = None
     position_note: str | None = None

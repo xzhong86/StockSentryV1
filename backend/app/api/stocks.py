@@ -525,25 +525,9 @@ def _list_holding_history(
 def _normalize_holding_update(payload: Any) -> dict[str, Any]:
     quantity = max(payload.quantity, 0)
     average_cost = max(payload.average_cost, 0)
-    current_price = payload.current_price
-    market_value = quantity * current_price if current_price is not None else None
-    profit_loss = (
-        (current_price - average_cost) * quantity
-        if current_price is not None
-        else None
-    )
-    profit_loss_pct = (
-        ((current_price - average_cost) / average_cost) * 100
-        if current_price is not None and average_cost > 0
-        else None
-    )
     return {
         "quantity": quantity,
         "average_cost": average_cost,
-        "current_price": current_price,
-        "market_value": market_value,
-        "profit_loss": profit_loss,
-        "profit_loss_pct": profit_loss_pct,
         "broker": _clean_optional_text(payload.broker),
         "trade_strategy": _clean_optional_text(payload.trade_strategy),
         "position_note": _clean_optional_text(payload.position_note),
@@ -566,10 +550,6 @@ def _build_holding_history(holding: Holding, changed_at: datetime) -> HoldingHis
         holding_id=holding.id,
         quantity=holding.quantity,
         average_cost=holding.average_cost,
-        current_price=holding.current_price,
-        market_value=holding.market_value,
-        profit_loss=holding.profit_loss,
-        profit_loss_pct=holding.profit_loss_pct,
         broker=holding.broker,
         trade_strategy=holding.trade_strategy,
         position_note=holding.position_note,
@@ -595,10 +575,6 @@ def _build_holding_read(holding: Holding) -> HoldingRead:
         id=holding.id,
         quantity=holding.quantity,
         average_cost=holding.average_cost,
-        current_price=holding.current_price,
-        market_value=holding.market_value,
-        profit_loss=holding.profit_loss,
-        profit_loss_pct=holding.profit_loss_pct,
         broker=holding.broker,
         trade_strategy=holding.trade_strategy,
         position_note=holding.position_note,
@@ -611,10 +587,6 @@ def _build_holding_history_read(history: HoldingHistory) -> HoldingHistoryRead:
         id=history.id or 0,
         quantity=history.quantity,
         average_cost=history.average_cost,
-        current_price=history.current_price,
-        market_value=history.market_value,
-        profit_loss=history.profit_loss,
-        profit_loss_pct=history.profit_loss_pct,
         broker=history.broker,
         trade_strategy=history.trade_strategy,
         position_note=history.position_note,
@@ -728,8 +700,6 @@ def _build_portfolio_item(
     quantity = holding.quantity if holding else 0
     average_cost = holding.average_cost if holding else 0
     current_price = _first_float(realtime, "最新价", "price", "close")
-    if current_price is None and holding:
-        current_price = holding.current_price
 
     change_percent = _first_float(realtime, "涨跌幅", "pct_chg", "change_percent")
     profit_loss = (

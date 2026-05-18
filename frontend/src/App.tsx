@@ -7,7 +7,8 @@ import {
   FileText,
   LayoutDashboard,
   Settings,
-  Search
+  Search,
+  UploadCloud
 } from "lucide-react";
 import { useState } from "react";
 import { AlertsPage } from "./pages/AlertsPage";
@@ -18,6 +19,7 @@ import { ReportsPage } from "./pages/ReportsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { WatchlistPage } from "./pages/WatchlistPage";
 import { LoginPage } from "./pages/LoginPage";
+import { InfoImportPage } from "./pages/InfoImportPage";
 import { StockDetailPage } from "./pages/StockDetailPage";
 import { clearSession, loadSession, type Session } from "./services/api";
 
@@ -26,6 +28,7 @@ const nav = [
   { id: "watchlist", label: "关注池", icon: ChartCandlestick },
   { id: "stock-detail", label: "个股", icon: Search },
   { id: "portfolio", label: "持仓", icon: BriefcaseBusiness },
+  { id: "info-import", label: "信息导入", icon: UploadCloud },
   { id: "reports", label: "报告", icon: FileText },
   { id: "alerts", label: "提醒", icon: Bell },
   { id: "debug", label: "调试", icon: Bug },
@@ -91,6 +94,7 @@ export function App() {
         ) : null}
         {active === "stock-detail" ? <StockDetailPage selectedStockId={selectedStockId} /> : null}
         {active === "portfolio" ? <PortfolioPage /> : null}
+        {active === "info-import" ? <InfoImportPage /> : null}
         {active === "reports" ? <ReportsPage /> : null}
         {active === "alerts" ? <AlertsPage /> : null}
         {active === "debug" ? <DebugPage /> : null}

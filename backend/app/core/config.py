@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     tushare_token: str | None = None
     openai_api_key: str | None = None
     openai_model: str = "gpt-4.1-mini"
+    import_ai_api_key: str | None = None
+    import_ai_base_url: str | None = None
+    import_ai_model: str | None = None
 
     bark_device_key: str | None = None
     smtp_host: str | None = None

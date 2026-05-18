@@ -123,10 +123,6 @@ export type HoldingProfile = {
   id?: number | null;
   quantity: number;
   average_cost: number;
-  current_price?: number | null;
-  market_value?: number | null;
-  profit_loss?: number | null;
-  profit_loss_pct?: number | null;
   broker?: string | null;
   trade_strategy?: string | null;
   position_note?: string | null;
@@ -137,10 +133,6 @@ export type HoldingHistory = {
   id: number;
   quantity: number;
   average_cost: number;
-  current_price?: number | null;
-  market_value?: number | null;
-  profit_loss?: number | null;
-  profit_loss_pct?: number | null;
   broker?: string | null;
   trade_strategy?: string | null;
   position_note?: string | null;
@@ -204,11 +196,71 @@ export type StockProfileUpdate = {
   holding: {
     quantity: number;
     average_cost: number;
-    current_price?: number | null;
     broker?: string | null;
     trade_strategy?: string | null;
     position_note?: string | null;
   };
+};
+
+export type ImportStockRef = {
+  id?: number | null;
+  ts_code?: string | null;
+  symbol?: string | null;
+  name?: string | null;
+  matched: boolean;
+  created: boolean;
+};
+
+export type HoldingImportRow = {
+  row_id: string;
+  raw_text?: string | null;
+  stock_code?: string | null;
+  stock_name?: string | null;
+  quantity?: number | null;
+  average_cost?: number | null;
+  broker?: string | null;
+  confidence: number;
+  stock?: ImportStockRef | null;
+  importable: boolean;
+  skip_reason?: string | null;
+  warnings: string[];
+};
+
+export type TradeImportRow = {
+  row_id: string;
+  raw_text?: string | null;
+  stock_code?: string | null;
+  stock_name?: string | null;
+  trade_type?: "buy" | "sell" | null;
+  trade_date?: string | null;
+  price?: number | null;
+  quantity?: number | null;
+  amount?: number | null;
+  fee: number;
+  reason?: string | null;
+  note?: string | null;
+  broker?: string | null;
+  confidence: number;
+  stock?: ImportStockRef | null;
+  importable: boolean;
+  skip_reason?: string | null;
+  warnings: string[];
+};
+
+export type BrokerScreenshotRecognizeResponse = {
+  import_type: "holding" | "trade";
+  broker_hint?: string | null;
+  holdings: HoldingImportRow[];
+  trades: TradeImportRow[];
+  warnings: string[];
+};
+
+export type BrokerScreenshotApplyResponse = {
+  imported: number;
+  skipped: number;
+  holdings: HoldingImportRow[];
+  trades: TradeImportRow[];
+  warnings: string[];
 };
 
 export type DataFetchDebugAttempt = {
@@ -299,9 +351,10 @@ export function clearSession() {
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const isFormData = options?.body instanceof FormData;
   const response = await fetch(`${API_BASE}${path}`, {
     headers: {
-      "Content-Type": "application/json",
+      ...(isFormData ? {} : { "Content-Type": "application/json" }),
       ...(currentToken ? { Authorization: `Bearer ${currentToken}` } : {}),
       ...options?.headers
     },
@@ -414,4 +467,40 @@ export function runDataFetchDebug(stockId?: number | null, days = 30) {
     params.set("stock_id", String(stockId));
   }
   return request<DataFetchDebugResult>(`/debug/data-fetch?${params.toString()}`);
+}
+
+export function recognizeBrokerScreenshot(
+  importType: "holding" | "trade",
+  file: File,
+  stockId?: number | null,
+  broker?: string | null
+) {
+  const formData = new FormData();
+  formData.set("import_type", importType);
+  formData.set("file", file);
+  if (stockId) {
+    formData.set("stock_id", String(stockId));
+  }
+  if (broker) {
+    formData.set("broker", broker);
+  }
+  return request<BrokerScreenshotRecognizeResponse>("/imports/broker-screenshot/recognize", {
+    method: "POST",
+    body: formData
+  });
+}
+
+export function applyBrokerScreenshotImport(payload: {
+  import_type: "holding" | "trade";
+  holdings?: HoldingImportRow[];
+  trades?: TradeImportRow[];
+}) {
+  return request<BrokerScreenshotApplyResponse>("/imports/broker-screenshot/apply", {
+    method: "POST",
+    body: JSON.stringify({
+      import_type: payload.import_type,
+      holdings: payload.holdings ?? [],
+      trades: payload.trades ?? []
+    })
+  });
 }

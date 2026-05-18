@@ -49,6 +49,19 @@ def get_config_status(
                 detail=f"模型：{settings.openai_model}",
             ),
             ConfigStatusItem(
+                key="import_ai",
+                label="信息导入识别模型",
+                configured=bool(settings.import_ai_api_key or settings.openai_api_key),
+                detail=(
+                    f"模型：{settings.import_ai_model or settings.openai_model}"
+                    + (
+                        f" / Base URL：{settings.import_ai_base_url}"
+                        if settings.import_ai_base_url
+                        else ""
+                    )
+                ),
+            ),
+            ConfigStatusItem(
                 key="bark_device_key",
                 label="Bark 通知",
                 configured=bool(settings.bark_device_key),

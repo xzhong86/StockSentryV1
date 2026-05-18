@@ -161,10 +161,6 @@ class HoldingRead(SQLModel):
     id: int | None = None
     quantity: int = 0
     average_cost: float = 0
-    current_price: float | None = None
-    market_value: float | None = None
-    profit_loss: float | None = None
-    profit_loss_pct: float | None = None
     broker: str | None = None
     trade_strategy: str | None = None
     position_note: str | None = None
@@ -175,10 +171,6 @@ class HoldingHistoryRead(SQLModel):
     id: int
     quantity: int = 0
     average_cost: float = 0
-    current_price: float | None = None
-    market_value: float | None = None
-    profit_loss: float | None = None
-    profit_loss_pct: float | None = None
     broker: str | None = None
     trade_strategy: str | None = None
     position_note: str | None = None
@@ -189,7 +181,6 @@ class HoldingHistoryRead(SQLModel):
 class HoldingUpdate(SQLModel):
     quantity: int = 0
     average_cost: float = 0
-    current_price: float | None = None
     broker: str | None = None
     trade_strategy: str | None = None
     position_note: str | None = None

@@ -1,0 +1,583 @@
+import { AlertTriangle, CheckCircle2, ImageUp, UploadCloud } from "lucide-react";
+import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { PageHeader } from "../components/PageHeader";
+import {
+  applyBrokerScreenshotImport,
+  listPortfolioStocks,
+  listStocks,
+  recognizeBrokerScreenshot,
+  type BrokerScreenshotApplyResponse,
+  type HoldingImportRow,
+  type PortfolioStock,
+  type Stock,
+  type TradeImportRow
+} from "../services/api";
+
+type ImportType = "holding" | "trade";
+type ImportState = {
+  file: File | null;
+  previewUrl: string | null;
+  selectedRows: Set<string>;
+  isRecognizing: boolean;
+  isApplying: boolean;
+  error: string | null;
+  brokerHint: string | null;
+  warnings: string[];
+  applyResult: BrokerScreenshotApplyResponse | null;
+};
+
+const emptyImportState: ImportState = {
+  file: null,
+  previewUrl: null,
+  selectedRows: new Set(),
+  isRecognizing: false,
+  isApplying: false,
+  error: null,
+  brokerHint: null,
+  warnings: [],
+  applyResult: null
+};
+
+function formatPercent(value: number) {
+  return `${Math.round(value * 100)}%`;
+}
+
+function toNumber(value: string) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function getStockLabel(stock?: { name?: string | null; ts_code?: string | null; symbol?: string | null } | null) {
+  if (!stock) {
+    return "未匹配";
+  }
+  return [stock.name, stock.ts_code || stock.symbol].filter(Boolean).join(" · ") || "未匹配";
+}
+
+function canSelectRow(row: { importable: boolean; skip_reason?: string | null }) {
+  if (row.importable) {
+    return true;
+  }
+  const reason = row.skip_reason ?? "";
+  return !reason.includes("未匹配")
+    && !reason.includes("未变化")
+    && !reason.includes("已存在")
+    && !reason.includes("交易日期");
+}
+
+export function InfoImportPage() {
+  const [stocks, setStocks] = useState<Stock[]>([]);
+  const [portfolioStocks, setPortfolioStocks] = useState<PortfolioStock[]>([]);
+  const [activeTab, setActiveTab] = useState<ImportType>("holding");
+  const [selectedStockId, setSelectedStockId] = useState<number | null>(null);
+  const [broker, setBroker] = useState("");
+  const [customBroker, setCustomBroker] = useState("");
+  const [holdings, setHoldings] = useState<HoldingImportRow[]>([]);
+  const [trades, setTrades] = useState<TradeImportRow[]>([]);
+  const [holdingState, setHoldingState] = useState<ImportState>(() => ({ ...emptyImportState, selectedRows: new Set() }));
+  const [tradeState, setTradeState] = useState<ImportState>(() => ({ ...emptyImportState, selectedRows: new Set() }));
+
+  useEffect(() => {
+    void listStocks().then(setStocks).catch(() => setStocks([]));
+    void listPortfolioStocks(false).then(setPortfolioStocks).catch(() => setPortfolioStocks([]));
+  }, []);
+
+  useEffect(() => () => {
+    if (holdingState.previewUrl) {
+      URL.revokeObjectURL(holdingState.previewUrl);
+    }
+    if (tradeState.previewUrl) {
+      URL.revokeObjectURL(tradeState.previewUrl);
+    }
+  }, [holdingState.previewUrl, tradeState.previewUrl]);
+
+  const activeRows = activeTab === "holding" ? holdings : trades;
+  const activeState = activeTab === "holding" ? holdingState : tradeState;
+  const setActiveState = activeTab === "holding" ? setHoldingState : setTradeState;
+  const selectedCount = useMemo(
+    () => activeRows.filter((row) => activeState.selectedRows.has(row.row_id)).length,
+    [activeRows, activeState.selectedRows]
+  );
+  const brokerOptions = useMemo(() => {
+    const fromHoldings = portfolioStocks
+      .map((stock) => stock.broker?.trim())
+      .filter((value): value is string => Boolean(value));
+    return Array.from(new Set([...fromHoldings, "广发证券", "招商证券"]));
+  }, [portfolioStocks]);
+  const selectedBroker = broker === "__custom__" ? customBroker.trim() : broker.trim();
+
+  function updateImportState(importType: ImportType, patch: Partial<ImportState>) {
+    const setter = importType === "holding" ? setHoldingState : setTradeState;
+    setter((current) => ({ ...current, ...patch }));
+  }
+
+  function resetResult(importType: ImportType) {
+    if (importType === "holding") {
+      setHoldings([]);
+    } else {
+      setTrades([]);
+    }
+    updateImportState(importType, {
+      selectedRows: new Set(),
+      brokerHint: null,
+      warnings: [],
+      applyResult: null,
+      error: null
+    });
+  }
+
+  function handleFileChange(importType: ImportType, event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] ?? null;
+    const current = importType === "holding" ? holdingState : tradeState;
+    if (current.previewUrl) {
+      URL.revokeObjectURL(current.previewUrl);
+    }
+    updateImportState(importType, {
+      file,
+      previewUrl: file ? URL.createObjectURL(file) : null
+    });
+    resetResult(importType);
+  }
+
+  async function handleRecognize(importType: ImportType) {
+    const state = importType === "holding" ? holdingState : tradeState;
+    if (!state.file) {
+      updateImportState(importType, { error: "请先选择截图" });
+      return;
+    }
+    if (importType === "trade" && !selectedStockId) {
+      updateImportState(importType, { error: "交易截图请先选择对应股票" });
+      return;
+    }
+    if (importType === "holding" && !selectedBroker) {
+      updateImportState(importType, { error: "持仓截图请先填写所在券商" });
+      return;
+    }
+    updateImportState(importType, { isRecognizing: true, error: null, applyResult: null });
+    try {
+      const result = await recognizeBrokerScreenshot(
+        importType,
+        state.file,
+        selectedStockId,
+        importType === "holding" ? selectedBroker || null : null
+      );
+      updateImportState(importType, {
+        brokerHint: result.broker_hint ?? null,
+        warnings: result.warnings,
+        selectedRows: new Set((importType === "holding" ? result.holdings : result.trades)
+          .filter((row) => row.importable)
+          .map((row) => row.row_id))
+      });
+      if (importType === "holding") {
+        setHoldings(result.holdings.map((row) => ({ ...row, broker: row.broker || selectedBroker || null })));
+      } else {
+        setTrades(result.trades);
+      }
+    } catch (err) {
+      updateImportState(importType, { error: err instanceof Error ? err.message : "截图识别失败" });
+    } finally {
+      updateImportState(importType, { isRecognizing: false });
+    }
+  }
+
+  async function handleApply(importType: ImportType) {
+    const state = importType === "holding" ? holdingState : tradeState;
+    updateImportState(importType, { isApplying: true, error: null });
+    try {
+      const result = await applyBrokerScreenshotImport({
+        import_type: importType,
+        holdings: importType === "holding" ? holdings.filter((row) => state.selectedRows.has(row.row_id)) : [],
+        trades: importType === "trade" ? trades.filter((row) => state.selectedRows.has(row.row_id)) : []
+      });
+      if (importType === "holding") {
+        setHoldings(result.holdings);
+      } else {
+        setTrades(result.trades);
+      }
+      updateImportState(importType, {
+        applyResult: result,
+        warnings: result.warnings,
+        selectedRows: new Set()
+      });
+    } catch (err) {
+      updateImportState(importType, { error: err instanceof Error ? err.message : "确认导入失败" });
+    } finally {
+      updateImportState(importType, { isApplying: false });
+    }
+  }
+
+  function toggleRow(rowId: string) {
+    setActiveState((current) => {
+      const selectedRows = new Set(current.selectedRows);
+      if (selectedRows.has(rowId)) {
+        selectedRows.delete(rowId);
+      } else {
+        selectedRows.add(rowId);
+      }
+      return { ...current, selectedRows };
+    });
+  }
+
+  function updateHolding(rowId: string, patch: Partial<HoldingImportRow>) {
+    setHoldings((current) => current.map((row) => (row.row_id === rowId ? { ...row, ...patch } : row)));
+  }
+
+  function updateTrade(rowId: string, patch: Partial<TradeImportRow>) {
+    setTrades((current) => current.map((row) => (row.row_id === rowId ? { ...row, ...patch } : row)));
+  }
+
+  function handleTabChange(tab: ImportType) {
+    setActiveTab(tab);
+    if (tab !== "holding" && broker === "__custom__") {
+      setBroker("");
+      setCustomBroker("");
+      resetResult("holding");
+    }
+  }
+
+  return (
+    <>
+      <PageHeader title="信息导入" eyebrow="从券商截图识别持仓与交易记录，确认后写入系统" />
+      <div className="import-tabs" role="tablist" aria-label="信息导入类型">
+        <button
+          className={activeTab === "holding" ? "active" : ""}
+          onClick={() => handleTabChange("holding")}
+          role="tab"
+          type="button"
+        >
+          持仓截图
+        </button>
+        <button
+          className={activeTab === "trade" ? "active" : ""}
+          onClick={() => handleTabChange("trade")}
+          role="tab"
+          type="button"
+        >
+          交易截图
+        </button>
+      </div>
+
+      <section className="panel import-workbench">
+        {activeTab === "holding" ? (
+          <HoldingImportControls
+            broker={broker}
+            brokerOptions={brokerOptions}
+            customBroker={customBroker}
+            state={holdingState}
+            onBrokerChange={(value) => {
+              setBroker(value);
+              resetResult("holding");
+            }}
+            onCustomBrokerChange={(value) => {
+              setCustomBroker(value);
+              resetResult("holding");
+            }}
+            onFileChange={(event) => handleFileChange("holding", event)}
+            onRecognize={() => void handleRecognize("holding")}
+          />
+        ) : (
+          <TradeImportControls
+            selectedStockId={selectedStockId}
+            state={tradeState}
+            stocks={stocks}
+            onFileChange={(event) => handleFileChange("trade", event)}
+            onRecognize={() => void handleRecognize("trade")}
+            onStockChange={(stockId) => {
+              setSelectedStockId(stockId);
+              resetResult("trade");
+            }}
+          />
+        )}
+        {activeState.error ? <p className="error-text">{activeState.error}</p> : null}
+        <ImportPreview
+          applyResult={activeState.applyResult}
+          brokerLabel={activeTab === "holding" ? activeState.brokerHint || selectedBroker : activeState.brokerHint}
+          previewUrl={activeState.previewUrl}
+          rowCount={activeRows.length}
+          selectedCount={selectedCount}
+        />
+        {[...activeState.warnings, ...activeRows.flatMap((row) => row.warnings)].length ? (
+          <div className="import-warning-list">
+            {[...activeState.warnings, ...activeRows.flatMap((row) => row.warnings)].slice(0, 8).map((warning, index) => (
+              <span key={`${warning}-${index}`}><AlertTriangle size={14} />{warning}</span>
+            ))}
+          </div>
+        ) : null}
+      </section>
+
+      <section className="panel">
+        <div className="panel-title">
+          <h2>{activeTab === "holding" ? "确认持仓数据" : "确认交易记录"}</h2>
+          <button
+            className="primary-button"
+            disabled={activeState.isApplying || selectedCount === 0}
+            onClick={() => void handleApply(activeTab)}
+            type="button"
+          >
+            <CheckCircle2 size={16} />
+            {activeState.isApplying ? "导入中" : "确认导入"}
+          </button>
+        </div>
+        {activeTab === "holding" ? renderHoldingTable(holdings, holdingState.selectedRows, toggleRow, updateHolding, selectedBroker) : null}
+        {activeTab === "trade" ? renderTradeTable(trades, tradeState.selectedRows, toggleRow, updateTrade) : null}
+      </section>
+    </>
+  );
+}
+
+function HoldingImportControls({
+  broker,
+  brokerOptions,
+  customBroker,
+  state,
+  onBrokerChange,
+  onCustomBrokerChange,
+  onFileChange,
+  onRecognize
+}: {
+  broker: string;
+  brokerOptions: string[];
+  customBroker: string;
+  state: ImportState;
+  onBrokerChange: (value: string) => void;
+  onCustomBrokerChange: (value: string) => void;
+  onFileChange: (event: ChangeEvent<HTMLInputElement>) => void;
+  onRecognize: () => void;
+}) {
+  const isCustomBroker = broker === "__custom__";
+  return (
+    <div className="import-controls holding-import-controls">
+      <label>
+        所在券商
+        {isCustomBroker ? (
+          <input
+            autoFocus
+            placeholder="输入券商名字"
+            value={customBroker}
+            onChange={(event) => onCustomBrokerChange(event.target.value)}
+          />
+        ) : (
+          <select
+            value={broker}
+            onChange={(event) => onBrokerChange(event.target.value)}
+          >
+            <option value="">请选择券商</option>
+            {brokerOptions.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+            <option value="__custom__">其他券商</option>
+          </select>
+        )}
+      </label>
+      <label className="import-file-picker">
+        上传持仓截图
+        <input accept="image/*" onChange={onFileChange} type="file" />
+      </label>
+      <button className="primary-button import-run-button" disabled={state.isRecognizing || !state.file} onClick={onRecognize} type="button">
+        <ImageUp size={16} />
+        {state.isRecognizing ? "识别中" : "识别持仓"}
+      </button>
+    </div>
+  );
+}
+
+function TradeImportControls({
+  selectedStockId,
+  state,
+  stocks,
+  onFileChange,
+  onRecognize,
+  onStockChange
+}: {
+  selectedStockId: number | null;
+  state: ImportState;
+  stocks: Stock[];
+  onFileChange: (event: ChangeEvent<HTMLInputElement>) => void;
+  onRecognize: () => void;
+  onStockChange: (stockId: number | null) => void;
+}) {
+  return (
+    <div className="import-controls trade-import-controls">
+      <label>
+        交易所属股票
+        <select
+          value={selectedStockId ?? ""}
+          onChange={(event) => onStockChange(event.target.value ? Number(event.target.value) : null)}
+        >
+          <option value="">请选择股票</option>
+          {stocks.map((stock) => (
+            <option key={stock.id ?? stock.ts_code} value={stock.id ?? ""}>
+              {stock.name} · {stock.ts_code}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="import-file-picker">
+        上传交易截图
+        <input accept="image/*" onChange={onFileChange} type="file" />
+      </label>
+      <button className="primary-button import-run-button" disabled={state.isRecognizing || !state.file} onClick={onRecognize} type="button">
+        <ImageUp size={16} />
+        {state.isRecognizing ? "识别中" : "识别交易"}
+      </button>
+    </div>
+  );
+}
+
+function ImportPreview({
+  applyResult,
+  brokerLabel,
+  previewUrl,
+  rowCount,
+  selectedCount
+}: {
+  applyResult: BrokerScreenshotApplyResponse | null;
+  brokerLabel?: string | null;
+  previewUrl: string | null;
+  rowCount: number;
+  selectedCount: number;
+}) {
+  return (
+    <div className="import-preview-grid">
+      <div className="import-image-preview">
+        {previewUrl ? (
+          <img alt="待识别截图预览" src={previewUrl} />
+        ) : (
+          <div>
+            <UploadCloud size={28} />
+            <span>选择广发证券或招商证券 App 截图</span>
+          </div>
+        )}
+      </div>
+      <div className="import-status-panel">
+        <div>
+          <span>券商</span>
+          <strong>{brokerLabel || "待识别"}</strong>
+        </div>
+        <div>
+          <span>识别结果</span>
+          <strong>{rowCount} 行</strong>
+        </div>
+        <div>
+          <span>待导入</span>
+          <strong>{selectedCount} 行</strong>
+        </div>
+        {applyResult ? (
+          <div>
+            <span>导入完成</span>
+            <strong>{applyResult.imported} 成功 / {applyResult.skipped} 跳过</strong>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function renderHoldingTable(
+  rows: HoldingImportRow[],
+  selectedRows: Set<string>,
+  toggleRow: (rowId: string) => void,
+  updateHolding: (rowId: string, patch: Partial<HoldingImportRow>) => void,
+  broker: string
+) {
+  return (
+    <div className="import-table-wrap">
+      <table className="import-table">
+        <thead>
+          <tr>
+            <th>导入</th>
+            <th>股票</th>
+            <th>数量</th>
+            <th>成本</th>
+            <th>持仓金额</th>
+            <th>所在券商</th>
+            <th>状态</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.row_id}>
+              <td>
+                <input
+                  checked={selectedRows.has(row.row_id)}
+                  disabled={!canSelectRow(row)}
+                  onChange={() => toggleRow(row.row_id)}
+                  type="checkbox"
+                />
+              </td>
+              <td><strong>{getStockLabel(row.stock)}</strong><span>{row.stock_code || row.stock_name || "-"}</span></td>
+              <td><input value={row.quantity ?? ""} onChange={(event) => updateHolding(row.row_id, { quantity: toNumber(event.target.value) })} /></td>
+              <td><input value={row.average_cost ?? ""} onChange={(event) => updateHolding(row.row_id, { average_cost: toNumber(event.target.value) })} /></td>
+              <td>{row.quantity != null && row.average_cost != null ? (row.quantity * row.average_cost).toFixed(2) : "-"}</td>
+              <td><input value={row.broker ?? broker} onChange={(event) => updateHolding(row.row_id, { broker: event.target.value })} /></td>
+              <td><span className={row.importable ? "import-state ready" : "import-state skipped"}>{row.importable ? `可导入 ${formatPercent(row.confidence)}` : row.skip_reason || "不可导入"}</span></td>
+            </tr>
+          ))}
+          {rows.length === 0 ? (
+            <tr><td colSpan={7}>上传截图并识别后，会在这里显示待确认的持仓信息。</td></tr>
+          ) : null}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function renderTradeTable(
+  rows: TradeImportRow[],
+  selectedRows: Set<string>,
+  toggleRow: (rowId: string) => void,
+  updateTrade: (rowId: string, patch: Partial<TradeImportRow>) => void
+) {
+  return (
+    <div className="import-table-wrap">
+      <table className="import-table">
+        <thead>
+          <tr>
+            <th>导入</th>
+            <th>股票</th>
+            <th>日期</th>
+            <th>方向</th>
+            <th>价格</th>
+            <th>数量</th>
+            <th>金额</th>
+            <th>费用</th>
+            <th>状态</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.row_id}>
+              <td>
+                <input
+                  checked={selectedRows.has(row.row_id)}
+                  disabled={!canSelectRow(row)}
+                  onChange={() => toggleRow(row.row_id)}
+                  type="checkbox"
+                />
+              </td>
+              <td><strong>{getStockLabel(row.stock)}</strong><span>{row.stock_code || row.stock_name || "-"}</span></td>
+              <td><input value={row.trade_date ?? ""} onChange={(event) => updateTrade(row.row_id, { trade_date: event.target.value })} /></td>
+              <td>
+                <select value={row.trade_type ?? ""} onChange={(event) => updateTrade(row.row_id, { trade_type: event.target.value as TradeImportRow["trade_type"] })}>
+                  <option value="">-</option>
+                  <option value="buy">买入</option>
+                  <option value="sell">卖出</option>
+                </select>
+              </td>
+              <td><input value={row.price ?? ""} onChange={(event) => updateTrade(row.row_id, { price: toNumber(event.target.value) })} /></td>
+              <td><input value={row.quantity ?? ""} onChange={(event) => updateTrade(row.row_id, { quantity: toNumber(event.target.value) })} /></td>
+              <td><input value={row.amount ?? ""} onChange={(event) => updateTrade(row.row_id, { amount: toNumber(event.target.value) })} /></td>
+              <td><input value={row.fee ?? ""} onChange={(event) => updateTrade(row.row_id, { fee: toNumber(event.target.value) ?? 0 })} /></td>
+              <td><span className={row.importable ? "import-state ready" : "import-state skipped"}>{row.importable ? `可导入 ${formatPercent(row.confidence)}` : row.skip_reason || "不可导入"}</span></td>
+            </tr>
+          ))}
+          {rows.length === 0 ? (
+            <tr><td colSpan={9}>选择股票、上传截图并识别后，会在这里显示待确认的交易记录。</td></tr>
+          ) : null}
+        </tbody>
+      </table>
+    </div>
+  );
+}
