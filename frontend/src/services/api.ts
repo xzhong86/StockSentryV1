@@ -136,8 +136,8 @@ export type HoldingHistory = {
   broker?: string | null;
   trade_strategy?: string | null;
   position_note?: string | null;
-  previous_updated_at?: string | null;
-  changed_at: string;
+  updated_at: string;
+  archived_at: string;
 };
 
 export type PortfolioStock = Stock & {

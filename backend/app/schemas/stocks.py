@@ -174,8 +174,8 @@ class HoldingHistoryRead(SQLModel):
     broker: str | None = None
     trade_strategy: str | None = None
     position_note: str | None = None
-    previous_updated_at: datetime | None = None
-    changed_at: datetime
+    updated_at: datetime
+    archived_at: datetime
 
 
 class HoldingUpdate(SQLModel):

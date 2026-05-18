@@ -103,6 +103,50 @@ def _apply_sqlite_compat_migrations() -> None:
                 history_columns,
                 ("current_price", "market_value", "profit_loss", "profit_loss_pct"),
             )
+            if "updated_at" not in history_columns:
+                connection.execute(text("ALTER TABLE holdinghistory ADD COLUMN updated_at DATETIME"))
+            if "archived_at" not in history_columns:
+                connection.execute(text("ALTER TABLE holdinghistory ADD COLUMN archived_at DATETIME"))
+            updated_at_sources = [
+                column_name
+                for column_name in ("previous_updated_at", "changed_at", "archived_at")
+                if column_name in history_columns
+            ]
+            if updated_at_sources:
+                connection.execute(
+                    text(
+                        "UPDATE holdinghistory "
+                        f"SET updated_at = COALESCE({', '.join(updated_at_sources)}) "
+                        "WHERE updated_at IS NULL OR updated_at = ''"
+                    )
+                )
+            archived_at_sources = [
+                column_name
+                for column_name in ("changed_at", "updated_at", "previous_updated_at")
+                if column_name in history_columns or column_name == "updated_at"
+            ]
+            if archived_at_sources:
+                connection.execute(
+                    text(
+                        "UPDATE holdinghistory "
+                        f"SET archived_at = COALESCE({', '.join(archived_at_sources)}) "
+                        "WHERE archived_at IS NULL OR archived_at = ''"
+                    )
+                )
+            connection.execute(
+                text(
+                    "UPDATE holdinghistory "
+                    "SET updated_at = COALESCE(updated_at, archived_at, CURRENT_TIMESTAMP) "
+                    "WHERE updated_at IS NULL OR updated_at = ''"
+                )
+            )
+            connection.execute(
+                text(
+                    "UPDATE holdinghistory "
+                    "SET archived_at = COALESCE(archived_at, updated_at, CURRENT_TIMESTAMP) "
+                    "WHERE archived_at IS NULL OR archived_at = ''"
+                )
+            )
 
 
 def get_session() -> Generator[Session, None, None]:

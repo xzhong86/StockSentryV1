@@ -34,6 +34,9 @@ docs/
 tools/
 ```
 
+Database table fields and business meanings are documented in
+[`docs/database-schema.md`](docs/database-schema.md).
+
 ## Quick Start
 
 The backend and frontend run as two local development services:

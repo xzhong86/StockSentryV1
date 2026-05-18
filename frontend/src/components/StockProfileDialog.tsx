@@ -547,7 +547,7 @@ export function StockProfileDialog({ stock, onClose, initialSection }: StockProf
               <table>
                 <thead>
                   <tr>
-                    <th>变更时间</th>
+                    <th>原更新时间</th>
                     <th>原持仓数量</th>
                     <th>原平均成本</th>
                     <th>原券商</th>
@@ -558,7 +558,7 @@ export function StockProfileDialog({ stock, onClose, initialSection }: StockProf
                 <tbody>
                   {profile?.holding_history.map((history) => (
                     <tr key={history.id}>
-                      <td>{formatDateTime(history.changed_at)}</td>
+                      <td>{formatDateTime(history.updated_at)}</td>
                       <td>{history.quantity}</td>
                       <td>{formatMoney(history.average_cost)}</td>
                       <td>{history.broker || "-"}</td>

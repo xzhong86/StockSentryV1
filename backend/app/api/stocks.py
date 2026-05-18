@@ -281,12 +281,12 @@ def update_stock_profile(
 
     next_holding_values = _normalize_holding_update(payload.holding)
     if _holding_values_have_changes(holding, next_holding_values):
-        changed_at = utc_now()
+        archived_at = utc_now()
         if _holding_has_changes(holding, next_holding_values):
-            session.add(_build_holding_history(holding, changed_at))
+            session.add(_build_holding_history(holding, archived_at))
         for field_name, value in next_holding_values.items():
             setattr(holding, field_name, value)
-        holding.updated_at = changed_at
+        holding.updated_at = archived_at
 
     session.add(watchlist)
     session.add(holding)
@@ -521,7 +521,7 @@ def _list_holding_history(
             (HoldingHistory.stock_id == stock_id)
             & (HoldingHistory.user_id == user_id)
         )
-        .order_by(HoldingHistory.changed_at.desc(), HoldingHistory.id.desc())
+        .order_by(HoldingHistory.updated_at.desc(), HoldingHistory.id.desc())
     ).all()
 
 
@@ -546,7 +546,8 @@ def _holding_values_have_changes(holding: Holding, next_values: dict[str, Any]) 
     return any(getattr(holding, field_name) != value for field_name, value in next_values.items())
 
 
-def _build_holding_history(holding: Holding, changed_at: datetime) -> HoldingHistory:
+def _build_holding_history(holding: Holding, archived_at: datetime | None = None) -> HoldingHistory:
+    archive_time = archived_at or utc_now()
     return HoldingHistory(
         user_id=holding.user_id,
         stock_id=holding.stock_id,
@@ -556,8 +557,8 @@ def _build_holding_history(holding: Holding, changed_at: datetime) -> HoldingHis
         broker=holding.broker,
         trade_strategy=holding.trade_strategy,
         position_note=holding.position_note,
-        previous_updated_at=holding.updated_at,
-        changed_at=changed_at,
+        updated_at=holding.updated_at,
+        archived_at=archive_time,
     )
 
 
@@ -593,8 +594,8 @@ def _build_holding_history_read(history: HoldingHistory) -> HoldingHistoryRead:
         broker=history.broker,
         trade_strategy=history.trade_strategy,
         position_note=history.position_note,
-        previous_updated_at=history.previous_updated_at,
-        changed_at=history.changed_at,
+        updated_at=history.updated_at,
+        archived_at=history.archived_at,
     )
 
 

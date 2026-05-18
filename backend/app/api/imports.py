@@ -440,7 +440,7 @@ def _get_or_create_holding(session: Session, stock_id: int, user_id: int) -> Hol
 
 
 def _update_holding_from_row(session: Session, holding: Holding, row: HoldingImportRow) -> None:
-    changed_at = utc_now()
+    archived_at = utc_now()
     session.add(
         HoldingHistory(
             user_id=holding.user_id,
@@ -451,14 +451,14 @@ def _update_holding_from_row(session: Session, holding: Holding, row: HoldingImp
             broker=holding.broker,
             trade_strategy=holding.trade_strategy,
             position_note=holding.position_note,
-            previous_updated_at=holding.updated_at,
-            changed_at=changed_at,
+            updated_at=holding.updated_at,
+            archived_at=archived_at,
         )
     )
     holding.quantity = row.quantity or 0
     holding.average_cost = row.average_cost or 0
     holding.broker = row.broker
-    holding.updated_at = changed_at
+    holding.updated_at = archived_at
     session.add(holding)
 
 

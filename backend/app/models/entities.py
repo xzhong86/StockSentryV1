@@ -133,8 +133,8 @@ class HoldingHistory(SQLModel, table=True):
     broker: str | None = None
     trade_strategy: str | None = None
     position_note: str | None = None
-    previous_updated_at: datetime | None = None
-    changed_at: datetime = Field(default_factory=utc_now, index=True)
+    updated_at: datetime = Field(default_factory=utc_now)
+    archived_at: datetime = Field(default_factory=utc_now, index=True)
 
 
 class TradeRecord(TimestampMixin, SQLModel, table=True):
