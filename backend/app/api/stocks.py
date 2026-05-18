@@ -167,7 +167,7 @@ def refresh_stock_basic_info(
 
 @router.get("/portfolio", response_model=list[StockPortfolioItem])
 def list_portfolio_stocks(
-    realtime: bool = False,
+    realtime: bool = True,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -201,10 +201,12 @@ def list_portfolio_stocks(
         if realtime
         else {"records": []}
     )
+    daily_basic_result = _fetch_daily_basic_index([stock.ts_code for stock in stocks])
     quote_by_symbol = {
         _record_symbol(record): record
         for record in realtime_result["records"]
     }
+    daily_basic_by_ts_code = daily_basic_result["index"]
 
     return [
         _build_portfolio_item(
@@ -212,6 +214,7 @@ def list_portfolio_stocks(
             holdings_by_stock_id.get(stock.id),
             trade_counts_by_stock_id.get(stock.id, 0),
             quote_by_symbol.get(stock.symbol),
+            daily_basic_by_ts_code.get(stock.ts_code),
         )
         for stock in stocks
     ]
@@ -696,12 +699,17 @@ def _build_portfolio_item(
     holding: Holding | None,
     trade_count: int,
     realtime: dict[str, Any] | None,
+    market_data: dict[str, Any] | None = None,
 ) -> StockPortfolioItem:
     quantity = holding.quantity if holding else 0
     average_cost = holding.average_cost if holding else 0
     current_price = _first_float(realtime, "最新价", "price", "close")
+    if current_price is None:
+        current_price = _first_float(market_data, "close", "最新价", "price")
 
     change_percent = _first_float(realtime, "涨跌幅", "pct_chg", "change_percent")
+    if change_percent is None:
+        change_percent = _first_float(market_data, "pct_chg", "涨跌幅", "change_percent")
     profit_loss = (
         (current_price - average_cost) * quantity
         if current_price is not None and quantity > 0

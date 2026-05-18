@@ -94,6 +94,9 @@ class ProviderManager:
             method: Callable[..., Any] = getattr(provider, method_name)
             try:
                 data = method(*args, **kwargs)
+                if method_name == "get_realtime_quotes" and _is_empty_realtime_result(data, *args, **kwargs):
+                    errors.append({"source": provider.name, "error": "returned no realtime records"})
+                    continue
                 self._clear_provider_failure(provider.name, method_name)
                 return {
                     "source": provider.name,
@@ -125,6 +128,11 @@ class ProviderManager:
 
     def _clear_provider_failure(self, provider_name: str, method_name: str) -> None:
         self._provider_failure_cache.pop((provider_name, method_name), None)
+
+
+def _is_empty_realtime_result(data: Any, *args, **kwargs) -> bool:
+    ts_codes = args[0] if args else kwargs.get("ts_codes", [])
+    return bool(ts_codes) and isinstance(data, list) and not data
 
 
 provider_manager = ProviderManager()

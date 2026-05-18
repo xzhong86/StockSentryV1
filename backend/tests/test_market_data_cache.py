@@ -244,5 +244,28 @@ def test_provider_manager_skips_recent_provider_failure(tmp_path):
     assert second["errors"] == [{"source": "failing", "error": "not available"}]
 
 
+def test_provider_manager_falls_back_after_empty_realtime_result(tmp_path):
+    class EmptyProvider:
+        name = "empty"
+
+        def get_realtime_quotes(self, _ts_codes):
+            return []
+
+    class FallbackProvider:
+        name = "fallback"
+
+        def get_realtime_quotes(self, _ts_codes):
+            return [{"代码": "000001", "最新价": 10.0}]
+
+    manager = ProviderManager(providers=[EmptyProvider(), FallbackProvider()])
+    manager.cache = MarketDataCache(str(tmp_path / "market_cache.sqlite3"))
+
+    result = manager.call("get_realtime_quotes", ["000001.SZ"])
+
+    assert result["source"] == "fallback"
+    assert result["data"] == [{"代码": "000001", "最新价": 10.0}]
+    assert result["errors"] == [{"source": "empty", "error": "returned no realtime records"}]
+
+
 def test_quote_cache_supports_monthly_provider_method():
     assert QUOTE_METHOD_PERIODS["get_monthly_quotes"] == "monthly"
