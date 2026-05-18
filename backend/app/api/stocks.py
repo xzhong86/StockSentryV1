@@ -277,9 +277,10 @@ def update_stock_profile(
     watchlist.analysis_report = _clean_optional_text(payload.analysis_report)
 
     next_holding_values = _normalize_holding_update(payload.holding)
-    if _holding_has_changes(holding, next_holding_values):
+    if _holding_values_have_changes(holding, next_holding_values):
         changed_at = utc_now()
-        session.add(_build_holding_history(holding, changed_at))
+        if _holding_has_changes(holding, next_holding_values):
+            session.add(_build_holding_history(holding, changed_at))
         for field_name, value in next_holding_values.items():
             setattr(holding, field_name, value)
         holding.updated_at = changed_at
@@ -552,6 +553,10 @@ def _normalize_holding_update(payload: Any) -> dict[str, Any]:
 def _holding_has_changes(holding: Holding, next_values: dict[str, Any]) -> bool:
     tracked_fields = ("quantity", "average_cost")
     return any(getattr(holding, field_name) != next_values[field_name] for field_name in tracked_fields)
+
+
+def _holding_values_have_changes(holding: Holding, next_values: dict[str, Any]) -> bool:
+    return any(getattr(holding, field_name) != value for field_name, value in next_values.items())
 
 
 def _build_holding_history(holding: Holding, changed_at: datetime) -> HoldingHistory:
