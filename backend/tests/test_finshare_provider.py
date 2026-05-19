@@ -6,6 +6,7 @@ from app.providers.finshare_provider import FinShareProvider
 
 
 def test_finshare_realtime_quotes_normalize_snapshot(monkeypatch):
+    requested_codes = []
     snapshot = SimpleNamespace(
         code="000001.SZ",
         timestamp=datetime(2026, 5, 15, 10, 30),
@@ -19,13 +20,19 @@ def test_finshare_realtime_quotes_normalize_snapshot(monkeypatch):
         volume=123456,
         amount=9876543,
     )
+
+    def get_snapshot_data(ts_code):
+        requested_codes.append(ts_code)
+        return snapshot
+
     fake_finshare = SimpleNamespace(
-        get_batch_snapshots=lambda codes: {codes[0]: snapshot},
+        get_snapshot_data=get_snapshot_data,
     )
     monkeypatch.setitem(sys.modules, "finshare", fake_finshare)
 
     records = FinShareProvider().get_realtime_quotes(["000001.SZ"])
 
+    assert requested_codes == ["000001.SZ"]
     assert records == [
         {
             "ts_code": "000001.SZ",

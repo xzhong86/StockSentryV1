@@ -298,6 +298,63 @@ export type DataFetchDebugResult = {
   tests: DataFetchDebugTest[];
 };
 
+export type AlertSeverity = "info" | "watch" | "warning" | "critical";
+
+export type AlertStockRef = {
+  id: number;
+  ts_code: string;
+  name: string;
+};
+
+export type AlertRule = {
+  id: number;
+  user_id?: number | null;
+  stock_id?: number | null;
+  stock?: AlertStockRef | null;
+  rule_type: string;
+  enabled: boolean;
+  threshold?: number | null;
+  params: Record<string, unknown>;
+  notify_bark: boolean;
+  notify_email: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AlertRuleCreate = {
+  stock_id?: number | null;
+  rule_type: string;
+  enabled?: boolean;
+  threshold?: number | null;
+  params?: Record<string, unknown>;
+  notify_email?: boolean;
+};
+
+export type AlertRuleUpdate = Partial<AlertRuleCreate>;
+
+export type AlertEvent = {
+  id: number;
+  user_id?: number | null;
+  stock_id?: number | null;
+  stock?: AlertStockRef | null;
+  rule_id?: number | null;
+  severity: AlertSeverity;
+  title: string;
+  message: string;
+  status: string;
+  event_time: string;
+  raw_context: Record<string, unknown>;
+};
+
+export type AlertScanResult = {
+  checked_rules: number;
+  checked_strategies: number;
+  created_events: AlertEvent[];
+  skipped_duplicates: number;
+  source: string;
+  errors: Array<{ source: string; error: string }>;
+};
+
 const API_BASE = "/api/v1";
 const SESSION_STORAGE_KEY = "stocksentry.session";
 
@@ -502,5 +559,39 @@ export function applyBrokerScreenshotImport(payload: {
       holdings: payload.holdings ?? [],
       trades: payload.trades ?? []
     })
+  });
+}
+
+export function listAlertRules() {
+  return request<AlertRule[]>("/alerts/rules");
+}
+
+export function createAlertRule(rule: AlertRuleCreate) {
+  return request<AlertRule>("/alerts/rules", {
+    method: "POST",
+    body: JSON.stringify(rule)
+  });
+}
+
+export function updateAlertRule(ruleId: number, rule: AlertRuleUpdate) {
+  return request<AlertRule>(`/alerts/rules/${ruleId}`, {
+    method: "PUT",
+    body: JSON.stringify(rule)
+  });
+}
+
+export function deleteAlertRule(ruleId: number) {
+  return request<{ message: string }>(`/alerts/rules/${ruleId}`, {
+    method: "DELETE"
+  });
+}
+
+export function listAlertEvents(limit = 50) {
+  return request<AlertEvent[]>(`/alerts/events?limit=${limit}`);
+}
+
+export function scanAlerts(sendNotifications = true) {
+  return request<AlertScanResult>(`/alerts/scan?send_notifications=${sendNotifications ? "true" : "false"}`, {
+    method: "POST"
   });
 }

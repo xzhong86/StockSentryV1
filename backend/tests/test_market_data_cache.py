@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from app.providers.cache import QUOTE_METHOD_PERIODS, MarketDataCache
 from app.providers.manager import ProviderManager
@@ -240,8 +240,8 @@ def test_provider_manager_skips_recent_provider_failure(tmp_path):
 
     assert failing.calls == 1
     assert first["source"] == "fallback"
-    assert second["source"] == "fallback"
-    assert second["errors"] == [{"source": "failing", "error": "not available"}]
+    assert second["source"] == "cache"
+    assert second["errors"] == []
 
 
 def test_provider_manager_falls_back_after_empty_realtime_result(tmp_path):
@@ -267,5 +267,80 @@ def test_provider_manager_falls_back_after_empty_realtime_result(tmp_path):
     assert result["errors"] == [{"source": "empty", "error": "returned no realtime records"}]
 
 
+def test_provider_manager_realtime_cache_fetches_only_missing_symbols(tmp_path):
+    class RealtimeProvider:
+        name = "realtime"
+
+        def __init__(self):
+            self.calls = []
+
+        def get_realtime_quotes(self, ts_codes):
+            self.calls.append(ts_codes)
+            return [
+                {"代码": ts_code.split(".", 1)[0], "最新价": 10.0 + index}
+                for index, ts_code in enumerate(ts_codes)
+            ]
+
+    provider = RealtimeProvider()
+    manager = ProviderManager(providers=[provider])
+    manager.cache = MarketDataCache(str(tmp_path / "market_cache.sqlite3"))
+    manager._realtime_quote_ttl_seconds = lambda: 300
+
+    first = manager.call("get_realtime_quotes", ["000001.SZ"])
+    second = manager.call("get_realtime_quotes", ["000001.SZ", "000002.SZ"])
+
+    assert provider.calls == [["000001.SZ"], ["000002.SZ"]]
+    assert first["source"] == "realtime"
+    assert second["source"] == "cache+realtime"
+    assert {record["代码"] for record in second["data"]} == {"000001", "000002"}
+
+
 def test_quote_cache_supports_monthly_provider_method():
     assert QUOTE_METHOD_PERIODS["get_monthly_quotes"] == "monthly"
+
+
+def test_provider_manager_detects_a_share_trading_time(tmp_path):
+    class CalendarProvider:
+        name = "calendar"
+
+        def get_trade_calendar(self, _start_date, _end_date):
+            return [{"cal_date": "20260519", "is_open": 1}]
+
+    manager = ProviderManager(providers=[CalendarProvider()])
+    manager.cache = MarketDataCache(str(tmp_path / "market_cache.sqlite3"))
+
+    status = manager.is_trading_time(datetime(2026, 5, 19, 2, 0, tzinfo=UTC))
+
+    assert status.is_trading_day is True
+    assert status.is_trading_time is True
+    assert status.source == "calendar"
+
+
+def test_provider_manager_rejects_lunch_break_and_closed_day(tmp_path):
+    class CalendarProvider:
+        name = "calendar"
+
+        def get_trade_calendar(self, start_date, _end_date):
+            return [{"cal_date": start_date.strftime("%Y%m%d"), "is_open": 0}]
+
+    manager = ProviderManager(providers=[CalendarProvider()])
+    manager.cache = MarketDataCache(str(tmp_path / "market_cache.sqlite3"))
+
+    closed_status = manager.is_trading_time(datetime(2026, 5, 23, 10, 0))
+
+    assert closed_status.is_trading_day is False
+    assert closed_status.is_trading_time is False
+
+    class OpenCalendarProvider:
+        name = "open_calendar"
+
+        def get_trade_calendar(self, start_date, _end_date):
+            return [{"cal_date": start_date.strftime("%Y%m%d"), "is_open": 1}]
+
+    manager = ProviderManager(providers=[OpenCalendarProvider()])
+    manager.cache = MarketDataCache(str(tmp_path / "market_cache.sqlite3"))
+
+    lunch_status = manager.is_trading_time(datetime(2026, 5, 19, 12, 0))
+
+    assert lunch_status.is_trading_day is True
+    assert lunch_status.is_trading_time is False

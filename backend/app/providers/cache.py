@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import sqlite3
-from datetime import UTC, date, datetime
 import json
+import sqlite3
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -205,6 +205,76 @@ class MarketDataCache:
 
         return normalized_records
 
+    def get_realtime_quotes(
+        self,
+        ts_codes: list[str],
+        ttl: timedelta,
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        normalized_codes = _normalize_ts_codes(ts_codes)
+        if not normalized_codes:
+            return [], []
+
+        min_fetched_at = datetime.now(UTC) - ttl
+        cached_by_code: dict[str, dict[str, Any]] = {}
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT ts_code, payload, source, fetched_at
+                FROM realtime_quote_cache
+                WHERE ts_code IN ({",".join("?" for _ in normalized_codes)})
+                """,
+                tuple(normalized_codes),
+            ).fetchall()
+
+        for row in rows:
+            fetched_at = _parse_datetime(row["fetched_at"])
+            if fetched_at is None or fetched_at < min_fetched_at:
+                continue
+            try:
+                payload = json.loads(row["payload"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(payload, dict):
+                cached_by_code[row["ts_code"]] = {**payload, "source": row["source"]}
+
+        missing = [ts_code for ts_code in normalized_codes if ts_code not in cached_by_code]
+        return [cached_by_code[ts_code] for ts_code in normalized_codes if ts_code in cached_by_code], missing
+
+    def store_realtime_quotes(
+        self,
+        ts_codes: list[str],
+        source: str,
+        records: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        normalized_codes = _normalize_ts_codes(ts_codes)
+        records_by_code = _match_realtime_records(normalized_codes, records)
+        fetched_at = datetime.now(UTC).isoformat(timespec="seconds")
+
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO realtime_quote_cache (
+                    ts_code, payload, source, fetched_at
+                )
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(ts_code) DO UPDATE SET
+                    payload = excluded.payload,
+                    source = excluded.source,
+                    fetched_at = excluded.fetched_at
+                """,
+                [
+                    (
+                        ts_code,
+                        json.dumps(record, ensure_ascii=False, sort_keys=True),
+                        source,
+                        fetched_at,
+                    )
+                    for ts_code, record in records_by_code.items()
+                ],
+            )
+
+        return [records_by_code[ts_code] for ts_code in normalized_codes if ts_code in records_by_code]
+
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path)
         conn.row_factory = sqlite3.Row
@@ -263,6 +333,16 @@ class MarketDataCache:
                     ts_code TEXT NOT NULL,
                     start_date TEXT NOT NULL,
                     end_date TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    fetched_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS realtime_quote_cache (
+                    ts_code TEXT NOT NULL PRIMARY KEY,
+                    payload TEXT NOT NULL,
                     source TEXT NOT NULL,
                     fetched_at TEXT NOT NULL
                 )
@@ -441,6 +521,39 @@ def _normalize_daily_basic_records(records: list[dict[str, Any]]) -> list[dict[s
     return sorted(normalized, key=lambda item: (item["ts_code"], item["trade_date"]))
 
 
+def _normalize_ts_codes(ts_codes: list[str]) -> list[str]:
+    return sorted({code.strip().upper() for code in ts_codes if code.strip()})
+
+
+def _match_realtime_records(
+    ts_codes: list[str],
+    records: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    records_by_code: dict[str, dict[str, Any]] = {}
+    requested_symbols = {_ts_code_symbol(ts_code): ts_code for ts_code in ts_codes}
+    for record in records:
+        ts_code = _record_ts_code(record)
+        symbol = _record_symbol(record)
+        matched_code = ts_code if ts_code in ts_codes else requested_symbols.get(symbol)
+        if matched_code:
+            records_by_code[matched_code] = record
+    return records_by_code
+
+
+def _record_ts_code(record: dict[str, Any]) -> str:
+    value = record.get("ts_code")
+    return str(value).strip().upper() if value else ""
+
+
+def _record_symbol(record: dict[str, Any]) -> str:
+    value = record.get("symbol") or record.get("code") or record.get("代码")
+    return str(value).strip().zfill(6) if value is not None else ""
+
+
+def _ts_code_symbol(ts_code: str) -> str:
+    return ts_code.split(".", 1)[0].strip().zfill(6)
+
+
 def _parse_date(value: Any) -> date | None:
     if not value:
         return None
@@ -461,8 +574,8 @@ def _parse_datetime(value: Any) -> datetime | None:
     except ValueError:
         return None
     if parsed.tzinfo is not None:
-        return parsed.astimezone().replace(tzinfo=None)
-    return parsed
+        return parsed.astimezone(UTC)
+    return parsed.replace(tzinfo=UTC)
 
 
 def _fmt_date(value: date) -> str:

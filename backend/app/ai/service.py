@@ -23,7 +23,10 @@ class AiAnalysisService:
 
         from openai import AsyncOpenAI
 
-        client = AsyncOpenAI(api_key=self.settings.openai_api_key)
+        client = AsyncOpenAI(
+            api_key=self.settings.openai_api_key,
+            base_url=self.settings.openai_base_url,
+        )
         response = await client.responses.create(
             model=self.settings.openai_model,
             input=self.build_report_prompt(context, instruction),

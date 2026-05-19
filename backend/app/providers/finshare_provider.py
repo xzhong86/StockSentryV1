@@ -31,12 +31,12 @@ class FinShareProvider(MarketDataProvider):
         import finshare as fs
 
         normalized_codes = [_normalize_ts_code(ts_code) for ts_code in ts_codes]
-        snapshots = fs.get_batch_snapshots(normalized_codes)
-        return [
-            _normalize_snapshot(ts_code, snapshots.get(ts_code))
-            for ts_code in normalized_codes
-            if snapshots.get(ts_code) is not None
-        ]
+        records: list[dict[str, Any]] = []
+        for ts_code in normalized_codes:
+            snapshot = fs.get_snapshot_data(ts_code)
+            if snapshot is not None:
+                records.append(_normalize_snapshot(ts_code, snapshot))
+        return records
 
     def get_stock_daily_basic(
         self, ts_codes: list[str], trade_date: date | None = None

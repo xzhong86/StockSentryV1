@@ -21,6 +21,7 @@ class BrokerScreenshotAiService:
         broker_context: str | None = None,
     ) -> dict[str, Any]:
         api_key = self.settings.import_ai_api_key or self.settings.openai_api_key
+        base_url = self.settings.import_ai_base_url or self.settings.openai_base_url
         model = self.settings.import_ai_model or self.settings.openai_model
         if not api_key:
             raise HTTPException(
@@ -32,7 +33,7 @@ class BrokerScreenshotAiService:
 
         client = AsyncOpenAI(
             api_key=api_key,
-            base_url=self.settings.import_ai_base_url,
+            base_url=base_url,
         )
         data_url = f"data:{content_type};base64,{base64.b64encode(image_bytes).decode('ascii')}"
         prompt = self._build_prompt(import_type, stock_context, broker_context)

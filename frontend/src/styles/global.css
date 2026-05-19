@@ -401,6 +401,90 @@ td span,
   border-left-color: #4b7c9e;
 }
 
+.alert-row.critical {
+  border-left-color: #9f2f2f;
+}
+
+.alert-row small {
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.alert-rule-form {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.2fr) minmax(140px, 0.8fr) minmax(120px, 0.7fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.alert-rule-form label {
+  display: grid;
+  gap: 6px;
+  color: #657166;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.alert-rule-form input,
+.alert-rule-form select {
+  min-height: 40px;
+  border: 1px solid #cfd8ce;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #26352d;
+  padding: 0 10px;
+}
+
+.alert-scan-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-bottom: 16px;
+}
+
+.alert-scan-summary span {
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.alerts-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.alerts-history-panel {
+  min-width: 0;
+}
+
+.alert-rule-list {
+  display: grid;
+  gap: 10px;
+}
+
+.alert-rule-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(120px, 0.7fr) auto;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid #edf0ea;
+  border-radius: 7px;
+  background: #fbfcf8;
+  padding: 12px;
+}
+
+.alert-rule-card span {
+  display: block;
+  margin-top: 3px;
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.alert-rule-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -1493,6 +1577,7 @@ textarea {
   .config-row,
   .stock-form,
   .stock-lookup-form,
+  .alert-rule-form,
   .profile-form,
   .profile-grid,
   .trade-form,
@@ -1550,5 +1635,14 @@ textarea {
     align-items: flex-start;
     flex-direction: column;
     gap: 10px;
+  }
+
+  .alerts-grid,
+  .alert-rule-card {
+    grid-template-columns: 1fr;
+  }
+
+  .alert-rule-actions {
+    justify-content: flex-start;
   }
 }

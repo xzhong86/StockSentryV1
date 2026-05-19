@@ -1,20 +1,28 @@
-from datetime import date
-from time import monotonic
+import json
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
+from app.core.config import get_settings
 from app.providers.base import MarketDataProvider
 
 
-REALTIME_QUOTES_TTL_SECONDS = 60
+MARKET_TIMEZONE = ZoneInfo("Asia/Shanghai")
+REALTIME_TRADING_TTL = timedelta(minutes=5)
+REALTIME_WEEKDAY_CLOSED_TTL = timedelta(hours=20)
+REALTIME_WEEKEND_TTL = timedelta(hours=48)
+TRADING_START = time(9, 30)
+TRADING_END = time(15, 0)
 
 
 class AkShareProvider(MarketDataProvider):
     name = "akshare"
 
     def __init__(self) -> None:
-        self._realtime_spot_cache_records: list[dict[str, Any]] | None = None
-        self._realtime_spot_cache_error: Exception | None = None
-        self._realtime_spot_cache_expires_at = 0.0
+        settings = get_settings()
+        cache_path = Path(settings.market_data_cache_path)
+        self._realtime_spot_cache_path = cache_path.with_name("akshare_realtime_spot_cache.json")
 
     def get_stock_basic(self) -> list[dict[str, Any]]:
         import akshare as ak
@@ -76,33 +84,56 @@ class AkShareProvider(MarketDataProvider):
         ]
 
     def _get_realtime_spot_records(self) -> list[dict[str, Any]]:
-        now = monotonic()
-        cached_records = self._realtime_spot_cache_records
-        if now < self._realtime_spot_cache_expires_at:
-            if self._realtime_spot_cache_error is not None:
-                raise self._realtime_spot_cache_error
-            if cached_records is not None:
-                return cached_records
+        now = self._now()
+        cached_records = self._read_realtime_spot_cache(now)
+        if cached_records is not None:
+            return cached_records
 
-        try:
-            records = self._fetch_realtime_spot_records()
-        except Exception as exc:
-            self._realtime_spot_cache_records = None
-            self._realtime_spot_cache_error = exc
-            self._realtime_spot_cache_expires_at = now + REALTIME_QUOTES_TTL_SECONDS
-            raise
-        else:
-            self._realtime_spot_cache_records = records
-            self._realtime_spot_cache_error = None
-            self._realtime_spot_cache_expires_at = now + REALTIME_QUOTES_TTL_SECONDS
-            return records
+        records = self._fetch_realtime_spot_records()
+        self._write_realtime_spot_cache(records, now)
+        return records
 
     def _fetch_realtime_spot_records(self) -> list[dict[str, Any]]:
         import akshare as ak
 
-        frame = ak.stock_zh_a_spot_em()
+        # frame = ak.stock_zh_a_spot_em()  # from eastmoney
+        frame = ak.stock_zh_a_spot()  # from sina
         frame = frame.where(frame.notna(), None)
         return frame.to_dict("records")
+
+    def _read_realtime_spot_cache(self, now: datetime) -> list[dict[str, Any]] | None:
+        path = self._realtime_spot_cache_path
+        if not path.exists():
+            return None
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            fetched_at = _parse_cache_datetime(payload["fetched_at"])
+            records = payload["records"]
+        except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
+            return None
+
+        if not isinstance(records, list):
+            return None
+        if now - fetched_at > _realtime_cache_ttl(now):
+            return None
+        return records
+
+    def _write_realtime_spot_cache(self, records: list[dict[str, Any]], now: datetime) -> None:
+        path = self._realtime_spot_cache_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "fetched_at": now.isoformat(timespec="seconds"),
+            "records": records,
+        }
+        temp_path = path.with_suffix(f"{path.suffix}.tmp")
+        temp_path.write_text(
+            json.dumps(payload, ensure_ascii=False, default=str),
+            encoding="utf-8",
+        )
+        temp_path.replace(path)
+
+    def _now(self) -> datetime:
+        return datetime.now(MARKET_TIMEZONE)
 
     def get_stock_daily_basic(
         self, ts_codes: list[str], trade_date: date | None = None
@@ -117,3 +148,22 @@ class AkShareProvider(MarketDataProvider):
 
     def get_company_announcements(self, ts_code: str) -> list[dict[str, Any]]:
         raise NotImplementedError("AkShare announcement adapter is not configured yet")
+
+
+def _realtime_cache_ttl(now: datetime) -> timedelta:
+    if _is_weekday(now) and TRADING_START <= now.time() <= TRADING_END:
+        return REALTIME_TRADING_TTL
+    if _is_weekday(now):
+        return REALTIME_WEEKDAY_CLOSED_TTL
+    return REALTIME_WEEKEND_TTL
+
+
+def _is_weekday(value: datetime) -> bool:
+    return value.weekday() < 5
+
+
+def _parse_cache_datetime(value: Any) -> datetime:
+    parsed = datetime.fromisoformat(str(value))
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=MARKET_TIMEZONE)
+    return parsed.astimezone(MARKET_TIMEZONE)

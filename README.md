@@ -71,6 +71,8 @@ you are ready to use the real integrations:
 ```text
 TUSHARE_TOKEN=your_tushare_token
 OPENAI_API_KEY=your_openai_api_key
+OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_MODEL=gpt-4.1-mini
 BARK_DEVICE_KEY=your_bark_device_key
 SMTP_HOST=smtp.example.com
 SMTP_USERNAME=name@example.com

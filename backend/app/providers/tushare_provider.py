@@ -145,6 +145,7 @@ class TushareProvider(MarketDataProvider):
             exchange="SSE",
             start_date=_fmt_date(start_date),
             end_date=_fmt_date(end_date),
+            fields="exchange,cal_date,is_open,pretrade_date",
         )
         return frame.to_dict("records")
 

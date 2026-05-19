@@ -1,7 +1,9 @@
 from collections.abc import Callable
-from datetime import date, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 from time import monotonic
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.core.config import get_settings
 from app.providers.akshare_provider import AkShareProvider
@@ -13,21 +15,52 @@ from app.providers.tushare_provider import TushareProvider
 
 DAILY_BASIC_CACHE_LOOKBACK_DAYS = 45
 PROVIDER_FAILURE_TTL_SECONDS = 60
+REALTIME_TRADING_TTL_SECONDS = 5 * 60
+REALTIME_CLOSED_TTL_SECONDS = 20 * 60 * 60
+A_SHARE_TRADING_SESSIONS = (
+    (time(9, 30), time(11, 30)),
+    (time(13, 0), time(15, 0)),
+)
+MARKET_TIMEZONE = ZoneInfo("Asia/Shanghai")
+
+
+@dataclass
+class TradingTimeStatus:
+    is_trading_time: bool
+    is_trading_day: bool
+    checked_at: datetime
+    source: str
+    errors: list[dict[str, str]]
 
 
 class ProviderManager:
     def __init__(self, providers: list[MarketDataProvider] | None = None) -> None:
-        self.providers = providers or [TushareProvider(), FinShareProvider(), AkShareProvider()]
+        #self.providers = providers or [TushareProvider(), FinShareProvider(), AkShareProvider()]
+        self.providers = providers or [TushareProvider(), AkShareProvider()]
         self.cache = MarketDataCache(get_settings().market_data_cache_path)
         self._provider_failure_cache: dict[tuple[str, str], tuple[float, str]] = {}
 
     def call(self, method_name: str, *args, **kwargs) -> dict[str, Any]:
+        if method_name == "get_realtime_quotes":
+            return self._call_cached_realtime_quotes(*args, **kwargs)
         if method_name in QUOTE_METHOD_PERIODS:
             return self._call_cached_quotes(method_name, *args, **kwargs)
         if method_name == "get_stock_daily_basic":
             return self._call_cached_daily_basic(*args, **kwargs)
 
         return self._call_provider(method_name, *args, **kwargs)
+
+    def is_trading_time(self, value: datetime | None = None) -> TradingTimeStatus:
+        checked_at = _normalize_market_datetime(value)
+        calendar_result = self.call("get_trade_calendar", checked_at.date(), checked_at.date())
+        is_trading_day = _is_open_trading_day(calendar_result["data"], checked_at.date())
+        return TradingTimeStatus(
+            is_trading_time=is_trading_day and _is_in_a_share_trading_session(checked_at.time()),
+            is_trading_day=is_trading_day,
+            checked_at=checked_at,
+            source=calendar_result["source"],
+            errors=calendar_result["errors"],
+        )
 
     def _call_cached_quotes(self, method_name: str, *args, **kwargs) -> dict[str, Any]:
         ts_code = args[0] if args else kwargs["ts_code"]
@@ -83,6 +116,34 @@ class ProviderManager:
             "errors": provider_result["errors"],
         }
 
+    def _call_cached_realtime_quotes(self, *args, **kwargs) -> dict[str, Any]:
+        ts_codes = args[0] if args else kwargs["ts_codes"]
+        ttl = timedelta(seconds=self._realtime_quote_ttl_seconds())
+        cached_records, missing_codes = self.cache.get_realtime_quotes(ts_codes, ttl)
+        if not missing_codes:
+            return {"source": "cache", "data": cached_records, "errors": []}
+
+        provider_result = self._call_provider("get_realtime_quotes", missing_codes)
+        stored_records = self.cache.store_realtime_quotes(
+            missing_codes,
+            provider_result["source"],
+            provider_result["data"],
+        )
+        data = [*cached_records, *stored_records]
+        source = provider_result["source"] if not cached_records else f"cache+{provider_result['source']}"
+        return {
+            "source": source,
+            "data": data,
+            "errors": provider_result["errors"],
+        }
+
+    def _realtime_quote_ttl_seconds(self) -> int:
+        try:
+            status = self.is_trading_time()
+        except Exception:  # noqa: BLE001 - calendar failure should prefer fresher realtime data
+            return REALTIME_TRADING_TTL_SECONDS
+        return REALTIME_TRADING_TTL_SECONDS if status.is_trading_time else REALTIME_CLOSED_TTL_SECONDS
+
     def _call_provider(self, method_name: str, *args, **kwargs) -> dict[str, Any]:
         errors: list[dict[str, str]] = []
         for provider in self.providers:
@@ -133,6 +194,42 @@ class ProviderManager:
 def _is_empty_realtime_result(data: Any, *args, **kwargs) -> bool:
     ts_codes = args[0] if args else kwargs.get("ts_codes", [])
     return bool(ts_codes) and isinstance(data, list) and not data
+
+
+def _normalize_market_datetime(value: datetime | None) -> datetime:
+    if value is None:
+        return datetime.now(MARKET_TIMEZONE)
+    if value.tzinfo is None:
+        return value.replace(tzinfo=MARKET_TIMEZONE)
+    return value.astimezone(MARKET_TIMEZONE)
+
+
+def _is_in_a_share_trading_session(value: time) -> bool:
+    return any(start <= value <= end for start, end in A_SHARE_TRADING_SESSIONS)
+
+
+def _is_open_trading_day(records: list[dict[str, Any]], target_date: date) -> bool:
+    target_texts = {target_date.isoformat(), target_date.strftime("%Y%m%d")}
+    for record in records:
+        record_date = _record_trade_date(record)
+        if record_date not in target_texts:
+            continue
+        is_open = record.get("is_open")
+        if is_open is None:
+            return True
+        return str(is_open).strip() in {"1", "True", "true", "open", "开"}
+    return False
+
+
+def _record_trade_date(record: dict[str, Any]) -> str | None:
+    value = record.get("cal_date") or record.get("trade_date") or record.get("交易日期")
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value).strip()
 
 
 provider_manager = ProviderManager()

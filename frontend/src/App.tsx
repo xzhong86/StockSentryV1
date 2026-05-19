@@ -6,6 +6,7 @@ import {
   ChartCandlestick,
   FileText,
   LayoutDashboard,
+  Radar,
   Settings,
   Search,
   UploadCloud
@@ -20,6 +21,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { WatchlistPage } from "./pages/WatchlistPage";
 import { LoginPage } from "./pages/LoginPage";
 import { InfoImportPage } from "./pages/InfoImportPage";
+import { MonitorPage } from "./pages/MonitorPage";
 import { StockDetailPage } from "./pages/StockDetailPage";
 import { clearSession, loadSession, type Session } from "./services/api";
 
@@ -28,9 +30,10 @@ const nav = [
   { id: "watchlist", label: "关注池", icon: ChartCandlestick },
   { id: "stock-detail", label: "个股", icon: Search },
   { id: "portfolio", label: "持仓", icon: BriefcaseBusiness },
-  { id: "info-import", label: "信息导入", icon: UploadCloud },
+  { id: "monitor", label: "监控", icon: Radar },
   { id: "reports", label: "报告", icon: FileText },
   { id: "alerts", label: "提醒", icon: Bell },
+  { id: "info-import", label: "信息导入", icon: UploadCloud },
   { id: "debug", label: "调试", icon: Bug },
   { id: "settings", label: "设置", icon: Settings }
 ];
@@ -96,6 +99,7 @@ export function App() {
         {active === "portfolio" ? <PortfolioPage /> : null}
         {active === "info-import" ? <InfoImportPage /> : null}
         {active === "reports" ? <ReportsPage /> : null}
+        {active === "monitor" ? <MonitorPage /> : null}
         {active === "alerts" ? <AlertsPage /> : null}
         {active === "debug" ? <DebugPage /> : null}
         {active === "settings" ? <SettingsPage /> : null}

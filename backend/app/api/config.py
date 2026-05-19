@@ -46,7 +46,14 @@ def get_config_status(
                 key="openai_api_key",
                 label="OpenAI API Key",
                 configured=bool(settings.openai_api_key),
-                detail=f"模型：{settings.openai_model}",
+                detail=(
+                    f"模型：{settings.openai_model}"
+                    + (
+                        f" / Base URL：{settings.openai_base_url}"
+                        if settings.openai_base_url
+                        else ""
+                    )
+                ),
             ),
             ConfigStatusItem(
                 key="import_ai",
@@ -55,8 +62,8 @@ def get_config_status(
                 detail=(
                     f"模型：{settings.import_ai_model or settings.openai_model}"
                     + (
-                        f" / Base URL：{settings.import_ai_base_url}"
-                        if settings.import_ai_base_url
+                        f" / Base URL：{settings.import_ai_base_url or settings.openai_base_url}"
+                        if settings.import_ai_base_url or settings.openai_base_url
                         else ""
                     )
                 ),
