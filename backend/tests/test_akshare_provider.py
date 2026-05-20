@@ -67,7 +67,7 @@ def test_realtime_quotes_refresh_after_trading_ttl_expires(tmp_path):
     provider._fetch_realtime_spot_records = fake_fetch
 
     first = provider.get_realtime_quotes(["000001.SZ"])
-    current_time = datetime(2026, 5, 19, 10, 6, tzinfo=MARKET_TZ)
+    current_time = datetime(2026, 5, 19, 10, 11, tzinfo=MARKET_TZ)
     second = provider.get_realtime_quotes(["000001.SZ"])
 
     assert calls == 2

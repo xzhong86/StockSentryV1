@@ -4,7 +4,6 @@ __pycache__/
 .venv/
 .pytest_cache/
 *.egg-info/
-uv.lock
 
 # Local databases, persistent caches, temporary data, and env
 # Persistent caches are intentionally untracked but should not be deleted casually.

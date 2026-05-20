@@ -9,7 +9,7 @@ from app.providers.base import MarketDataProvider
 
 
 MARKET_TIMEZONE = ZoneInfo("Asia/Shanghai")
-REALTIME_TRADING_TTL = timedelta(minutes=5)
+REALTIME_TRADING_TTL = timedelta(minutes=10)
 REALTIME_WEEKDAY_CLOSED_TTL = timedelta(hours=20)
 REALTIME_WEEKEND_TTL = timedelta(hours=48)
 TRADING_START = time(9, 30)
