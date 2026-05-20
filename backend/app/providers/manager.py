@@ -6,6 +6,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.core.config import get_settings
+from app.core.runtime_config import get_realtime_quote_cache_enabled
 from app.providers.akshare_provider import AkShareProvider
 from app.providers.base import MarketDataProvider
 from app.providers.cache import QUOTE_METHOD_PERIODS, MarketDataCache
@@ -35,9 +36,9 @@ class TradingTimeStatus:
 
 class ProviderManager:
     def __init__(self, providers: list[MarketDataProvider] | None = None) -> None:
-        #self.providers = providers or [TushareProvider(), FinShareProvider(), AkShareProvider()]
-        self.providers = providers or [TushareProvider(), AkShareProvider()]
-        self.cache = MarketDataCache(get_settings().market_data_cache_path)
+        settings = get_settings()
+        self.providers = providers if providers is not None else _build_providers(settings.provider_sources)
+        self.cache = MarketDataCache(settings.market_data_cache_path)
         self._provider_failure_cache: dict[tuple[str, str], tuple[float, str]] = {}
 
     def call(self, method_name: str, *args, **kwargs) -> dict[str, Any]:
@@ -118,6 +119,9 @@ class ProviderManager:
 
     def _call_cached_realtime_quotes(self, *args, **kwargs) -> dict[str, Any]:
         ts_codes = args[0] if args else kwargs["ts_codes"]
+        if not get_realtime_quote_cache_enabled():
+            return self._call_provider("get_realtime_quotes", ts_codes)
+
         ttl = timedelta(seconds=self._realtime_quote_ttl_seconds())
         cached_records, missing_codes = self.cache.get_realtime_quotes(ts_codes, ttl)
         if not missing_codes:
@@ -230,6 +234,32 @@ def _record_trade_date(record: dict[str, Any]) -> str | None:
     if isinstance(value, date):
         return value.isoformat()
     return str(value).strip()
+
+
+def _build_providers(provider_sources: str) -> list[MarketDataProvider]:
+    provider_factories: dict[str, type[MarketDataProvider]] = {
+        "tushare": TushareProvider,
+        "finshare": FinShareProvider,
+        "akshare": AkShareProvider,
+    }
+    names = _parse_provider_sources(provider_sources)
+    unknown_names = [name for name in names if name not in provider_factories]
+    if unknown_names:
+        supported = ", ".join(provider_factories)
+        unknown = ", ".join(unknown_names)
+        raise RuntimeError(f"Unknown provider source(s): {unknown}. Supported sources: {supported}")
+    if not names:
+        raise RuntimeError("PROVIDER_SOURCES must include at least one provider source")
+    return [provider_factories[name]() for name in names]
+
+
+def _parse_provider_sources(provider_sources: str) -> list[str]:
+    names: list[str] = []
+    for source in provider_sources.split(","):
+        name = source.strip().lower()
+        if name and name not in names:
+            names.append(name)
+    return names
 
 
 provider_manager = ProviderManager()

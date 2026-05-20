@@ -12,7 +12,9 @@ class Settings(BaseSettings):
     tushare_stock_basic_cache_path: str = "./data/persistent/tushare_stock_basic_cache.json"
     tushare_stock_basic_cache_ttl_hours: int = 24
 
+    provider_sources: str = "tushare,akshare"
     tushare_token: str | None = None
+    tushare_rt_k_enabled: bool = False
     openai_api_key: str | None = None
     openai_base_url: str | None = None
     openai_model: str = "gpt-4.1-mini"

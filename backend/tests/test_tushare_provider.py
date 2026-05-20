@@ -13,6 +13,7 @@ def _provider_with_cache(path, ttl_hours=24):
         tushare_token="token",
         tushare_stock_basic_cache_path=str(path),
         tushare_stock_basic_cache_ttl_hours=ttl_hours,
+        tushare_rt_k_enabled=False,
     )
     provider._pro = None
     return provider
@@ -87,8 +88,66 @@ def test_daily_basic_requests_core_snapshot_fields():
         assert field in DAILY_BASIC_FIELDS
 
 
-def test_realtime_quotes_is_disabled_without_rt_k_permission(tmp_path):
+def test_realtime_quotes_is_disabled_without_rt_k_permission(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "app.providers.tushare_provider.get_tushare_rt_k_enabled",
+        lambda default=False: default,
+    )
     provider = _provider_with_cache(tmp_path / "stock_basic.json")
 
     with pytest.raises(NotImplementedError, match="rt_k"):
         provider.get_realtime_quotes(["000001.SZ"])
+
+
+def test_realtime_quotes_uses_rt_k_when_enabled(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "app.providers.tushare_provider.get_tushare_rt_k_enabled",
+        lambda default=False: default,
+    )
+
+    class FakeFrame:
+        def __init__(self, records):
+            self.records = records
+
+        def notna(self):
+            return self
+
+        def where(self, *_args, **_kwargs):
+            return self
+
+        def to_dict(self, orient):
+            assert orient == "records"
+            return self.records
+
+    requested = []
+    provider = _provider_with_cache(tmp_path / "stock_basic.json")
+    provider._settings.tushare_rt_k_enabled = True
+    provider._pro = SimpleNamespace(
+        rt_k=lambda ts_code: requested.append(ts_code)
+        or FakeFrame(
+            [
+                {
+                    "ts_code": "000001.SZ",
+                    "name": "平安银行",
+                    "pre_close": 12.0,
+                    "close": 12.34,
+                    "vol": 123456,
+                    "amount": 9876543,
+                }
+            ]
+        )
+    )
+
+    records = provider.get_realtime_quotes(["000001.sz", " 600000.SH "])
+
+    assert requested == ["000001.SZ,600000.SH"]
+    assert records == [
+        {
+            "ts_code": "000001.SZ",
+            "name": "平安银行",
+            "pre_close": 12.0,
+            "close": 12.34,
+            "vol": 123456,
+            "amount": 9876543,
+        }
+    ]

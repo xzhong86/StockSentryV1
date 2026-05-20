@@ -98,6 +98,9 @@ export type ConfigStatusItem = {
 
 export type ConfigStatus = {
   items: ConfigStatusItem[];
+  provider_sources: string[];
+  realtime_quote_cache_enabled: boolean;
+  tushare_rt_k_enabled: boolean;
 };
 
 export type StockBasicInfoRefreshResult = {
@@ -510,6 +513,20 @@ export function lookupStock(query: string) {
 
 export function getConfigStatus() {
   return request<ConfigStatus>("/config/status");
+}
+
+export function updateTushareRtKConfig(enabled: boolean) {
+  return request<ConfigStatus>("/config/tushare-rt-k", {
+    method: "PATCH",
+    body: JSON.stringify({ enabled })
+  });
+}
+
+export function updateRealtimeQuoteCacheConfig(enabled: boolean) {
+  return request<ConfigStatus>("/config/realtime-quote-cache", {
+    method: "PATCH",
+    body: JSON.stringify({ enabled })
+  });
 }
 
 export function refreshStockBasicInfo() {

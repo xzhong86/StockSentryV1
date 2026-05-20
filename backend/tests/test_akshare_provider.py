@@ -35,6 +35,23 @@ def test_realtime_quotes_reuse_full_market_file_cache_across_symbols(tmp_path):
     assert provider._realtime_spot_cache_path.exists()
 
 
+def test_realtime_quotes_match_sina_prefixed_symbols(tmp_path):
+    provider = AkShareProvider()
+    provider._realtime_spot_cache_path = tmp_path / "akshare_realtime.json"
+    provider._now = lambda: datetime(2026, 5, 19, 10, 0, tzinfo=MARKET_TZ)
+    provider._fetch_realtime_spot_records = lambda: [
+        {"代码": "sz000001", "最新价": 10.0},
+        {"代码": "sh600000", "最新价": 20.0},
+    ]
+
+    records = provider.get_realtime_quotes(["000001.SZ", "600000.SH"])
+
+    assert records == [
+        {"代码": "sz000001", "最新价": 10.0},
+        {"代码": "sh600000", "最新价": 20.0},
+    ]
+
+
 def test_realtime_quotes_refresh_after_trading_ttl_expires(tmp_path):
     provider = AkShareProvider()
     provider._realtime_spot_cache_path = tmp_path / "akshare_realtime.json"

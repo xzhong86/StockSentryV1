@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.config import get_settings
+from app.core.runtime_config import get_tushare_rt_k_enabled
 from app.providers.base import MarketDataProvider
 
 STOCK_BASIC_FIELDS = ",".join(
@@ -119,8 +120,17 @@ class TushareProvider(MarketDataProvider):
         return frame.to_dict("records")
 
     def get_realtime_quotes(self, ts_codes: list[str]) -> list[dict[str, Any]]:
-        raise NotImplementedError("Tushare rt_k realtime quote permission is not configured")
+        if not get_tushare_rt_k_enabled(self._settings.tushare_rt_k_enabled):
+            raise NotImplementedError(
+                "Tushare rt_k realtime quote permission is disabled; "
+                "set TUSHARE_RT_K_ENABLED=true to enable"
+            )
+        if not ts_codes:
+            return []
 
+        frame = self.pro.rt_k(ts_code=",".join(_normalize_rt_k_codes(ts_codes)))
+        frame = frame.where(frame.notna(), None)
+        return [_clean_record(record) for record in frame.to_dict("records")]
 
     def get_stock_daily_basic(
         self, ts_codes: list[str], trade_date: date | None = None
@@ -198,6 +208,10 @@ class TushareProvider(MarketDataProvider):
 
 def _clean_record(record: dict[str, Any]) -> dict[str, Any]:
     return {key: _clean_value(value) for key, value in record.items()}
+
+
+def _normalize_rt_k_codes(ts_codes: list[str]) -> list[str]:
+    return [ts_code.strip().upper() for ts_code in ts_codes if ts_code.strip()]
 
 
 def _clean_value(value: Any) -> Any:

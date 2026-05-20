@@ -859,6 +859,39 @@ td span {
   color: #a24b2a;
 }
 
+.settings-control-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid #edf0ea;
+  border-radius: 8px;
+  background: #f8faf5;
+  padding: 10px 12px;
+}
+
+.settings-control-row > div > strong,
+.settings-control-row > div > span {
+  display: block;
+}
+
+.settings-control-row > div > span {
+  margin-top: 3px;
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.success-text {
+  color: #245c45;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.muted-text {
+  color: #6a746a;
+  font-size: 13px;
+}
+
 .readonly-list {
   display: grid;
   gap: 10px;

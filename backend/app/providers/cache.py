@@ -547,7 +547,16 @@ def _record_ts_code(record: dict[str, Any]) -> str:
 
 def _record_symbol(record: dict[str, Any]) -> str:
     value = record.get("symbol") or record.get("code") or record.get("代码")
-    return str(value).strip().zfill(6) if value is not None else ""
+    return _normalize_realtime_symbol(value)
+
+
+def _normalize_realtime_symbol(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    for prefix in ("sh", "sz", "bj"):
+        if text.startswith(prefix):
+            text = text[len(prefix):]
+            break
+    return text.zfill(6) if text.isdigit() else text.upper()
 
 
 def _ts_code_symbol(ts_code: str) -> str:

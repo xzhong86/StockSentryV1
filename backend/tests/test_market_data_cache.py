@@ -1,7 +1,22 @@
 from datetime import UTC, date, datetime, timedelta
 
 from app.providers.cache import QUOTE_METHOD_PERIODS, MarketDataCache
-from app.providers.manager import ProviderManager
+from app.providers.manager import ProviderManager, _parse_provider_sources
+
+
+def _enable_realtime_cache(monkeypatch):
+    monkeypatch.setattr(
+        "app.providers.manager.get_realtime_quote_cache_enabled",
+        lambda default=True: True,
+    )
+
+
+def test_provider_sources_parse_order_and_deduplicate():
+    assert _parse_provider_sources("tushare, akshare, finshare, akshare") == [
+        "tushare",
+        "akshare",
+        "finshare",
+    ]
 
 
 def test_quote_cache_normalizes_and_reuses_vendor_records(tmp_path):
@@ -214,7 +229,9 @@ def test_provider_manager_reuses_daily_basic_cache(tmp_path):
     assert second["data"] == first["data"]
 
 
-def test_provider_manager_skips_recent_provider_failure(tmp_path):
+def test_provider_manager_skips_recent_provider_failure(tmp_path, monkeypatch):
+    _enable_realtime_cache(monkeypatch)
+
     class FailingProvider:
         name = "failing"
 
@@ -244,7 +261,9 @@ def test_provider_manager_skips_recent_provider_failure(tmp_path):
     assert second["errors"] == []
 
 
-def test_provider_manager_falls_back_after_empty_realtime_result(tmp_path):
+def test_provider_manager_falls_back_after_empty_realtime_result(tmp_path, monkeypatch):
+    _enable_realtime_cache(monkeypatch)
+
     class EmptyProvider:
         name = "empty"
 
@@ -267,7 +286,9 @@ def test_provider_manager_falls_back_after_empty_realtime_result(tmp_path):
     assert result["errors"] == [{"source": "empty", "error": "returned no realtime records"}]
 
 
-def test_provider_manager_realtime_cache_fetches_only_missing_symbols(tmp_path):
+def test_provider_manager_realtime_cache_fetches_only_missing_symbols(tmp_path, monkeypatch):
+    _enable_realtime_cache(monkeypatch)
+
     class RealtimeProvider:
         name = "realtime"
 
@@ -293,6 +314,61 @@ def test_provider_manager_realtime_cache_fetches_only_missing_symbols(tmp_path):
     assert first["source"] == "realtime"
     assert second["source"] == "cache+realtime"
     assert {record["代码"] for record in second["data"]} == {"000001", "000002"}
+
+
+def test_realtime_cache_matches_sina_prefixed_symbols(tmp_path):
+    cache = MarketDataCache(str(tmp_path / "market_cache.sqlite3"))
+
+    stored = cache.store_realtime_quotes(
+        ["000001.SZ", "600000.SH"],
+        "akshare",
+        [
+            {"代码": "sz000001", "最新价": 10.0},
+            {"代码": "sh600000", "最新价": 20.0},
+        ],
+    )
+
+    cached, missing = cache.get_realtime_quotes(["000001.SZ", "600000.SH"], timedelta(minutes=5))
+
+    assert stored == [
+        {"代码": "sz000001", "最新价": 10.0},
+        {"代码": "sh600000", "最新价": 20.0},
+    ]
+    assert cached == [
+        {"代码": "sz000001", "最新价": 10.0, "source": "akshare"},
+        {"代码": "sh600000", "最新价": 20.0, "source": "akshare"},
+    ]
+    assert missing == []
+
+
+def test_provider_manager_can_disable_realtime_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "app.providers.manager.get_realtime_quote_cache_enabled",
+        lambda default=True: False,
+    )
+
+    class RealtimeProvider:
+        name = "realtime"
+
+        def __init__(self):
+            self.calls = 0
+
+        def get_realtime_quotes(self, ts_codes):
+            self.calls += 1
+            return [{"代码": ts_codes[0].split(".", 1)[0], "最新价": 10.0 + self.calls}]
+
+    provider = RealtimeProvider()
+    manager = ProviderManager(providers=[provider])
+    manager.cache = MarketDataCache(str(tmp_path / "market_cache.sqlite3"))
+
+    first = manager.call("get_realtime_quotes", ["000001.SZ"])
+    second = manager.call("get_realtime_quotes", ["000001.SZ"])
+
+    assert provider.calls == 2
+    assert first["source"] == "realtime"
+    assert second["source"] == "realtime"
+    assert first["data"][0]["最新价"] == 11.0
+    assert second["data"][0]["最新价"] == 12.0
 
 
 def test_quote_cache_supports_monthly_provider_method():

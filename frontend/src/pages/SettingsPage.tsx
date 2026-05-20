@@ -1,12 +1,23 @@
 import { CheckCircle2, CircleAlert, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
-import { getConfigStatus, type ConfigStatusItem } from "../services/api";
+import {
+  getConfigStatus,
+  updateRealtimeQuoteCacheConfig,
+  updateTushareRtKConfig,
+  type ConfigStatus,
+  type ConfigStatusItem
+} from "../services/api";
 
 export function SettingsPage() {
   const [items, setItems] = useState<ConfigStatusItem[]>([]);
+  const [config, setConfig] = useState<ConfigStatus | null>(null);
+  const [rtKEnabled, setRtKEnabled] = useState(false);
+  const [realtimeCacheEnabled, setRealtimeCacheEnabled] = useState(true);
+  const [savingSwitch, setSavingSwitch] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -17,6 +28,9 @@ export function SettingsPage() {
           return;
         }
         setItems(response.items);
+        setConfig(response);
+        setRtKEnabled(response.tushare_rt_k_enabled);
+        setRealtimeCacheEnabled(response.realtime_quote_cache_enabled);
         setError(null);
       })
       .catch((err: Error) => {
@@ -35,6 +49,52 @@ export function SettingsPage() {
       isMounted = false;
     };
   }, []);
+
+  const handleRtKChange = (enabled: boolean) => {
+    const previousValue = rtKEnabled;
+    setRtKEnabled(enabled);
+    setSavingSwitch("tushare_rt_k");
+    setSaveMessage(null);
+    updateTushareRtKConfig(enabled)
+      .then((response) => {
+        setItems(response.items);
+        setConfig(response);
+        setRtKEnabled(response.tushare_rt_k_enabled);
+        setSaveMessage("Tushare rt_k 配置已更新");
+        setError(null);
+      })
+      .catch((err: Error) => {
+        setRtKEnabled(previousValue);
+        setError(err.message);
+      })
+      .finally(() => {
+        setSavingSwitch(null);
+      });
+  };
+
+  const handleRealtimeCacheChange = (enabled: boolean) => {
+    const previousValue = realtimeCacheEnabled;
+    setRealtimeCacheEnabled(enabled);
+    setSavingSwitch("realtime_quote_cache");
+    setSaveMessage(null);
+    updateRealtimeQuoteCacheConfig(enabled)
+      .then((response) => {
+        setItems(response.items);
+        setConfig(response);
+        setRealtimeCacheEnabled(response.realtime_quote_cache_enabled);
+        setSaveMessage("实时行情公共缓存配置已更新");
+        setError(null);
+      })
+      .catch((err: Error) => {
+        setRealtimeCacheEnabled(previousValue);
+        setError(err.message);
+      })
+      .finally(() => {
+        setSavingSwitch(null);
+      });
+  };
+
+  const providerSources = config?.provider_sources ?? [];
 
   return (
     <>
@@ -67,6 +127,49 @@ export function SettingsPage() {
               ))}
             </div>
           ) : null}
+        </div>
+        <div className="panel">
+          <div className="panel-title"><h2>数据源</h2></div>
+          <div className="readonly-list">
+            <div>
+              <strong>Provider Sources</strong>
+              <span>{providerSources.length ? providerSources.join(" → ") : "未启用数据源"}</span>
+            </div>
+          </div>
+          <div className="settings-control-row">
+            <div>
+              <strong>Tushare rt_k 实时接口</strong>
+              <span>开启前请确认 Tushare 账号已有 rt_k 权限</span>
+            </div>
+            <label className="realtime-switch">
+              <span>{rtKEnabled ? "启用" : "停用"}</span>
+              <input
+                checked={rtKEnabled}
+                disabled={loading || Boolean(savingSwitch)}
+                onChange={(event) => handleRtKChange(event.target.checked)}
+                type="checkbox"
+              />
+              <span className="realtime-switch-track" aria-hidden="true" />
+            </label>
+          </div>
+          <div className="settings-control-row">
+            <div>
+              <strong>实时行情公共缓存</strong>
+              <span>关闭后实时接口会跳过 ProviderManager 公共缓存</span>
+            </div>
+            <label className="realtime-switch">
+              <span>{realtimeCacheEnabled ? "启用" : "停用"}</span>
+              <input
+                checked={realtimeCacheEnabled}
+                disabled={loading || Boolean(savingSwitch)}
+                onChange={(event) => handleRealtimeCacheChange(event.target.checked)}
+                type="checkbox"
+              />
+              <span className="realtime-switch-track" aria-hidden="true" />
+            </label>
+          </div>
+          {savingSwitch ? <p className="muted-text">保存中</p> : null}
+          {saveMessage ? <p className="success-text">{saveMessage}</p> : null}
         </div>
         <div className="panel">
           <div className="panel-title"><h2>报告时间</h2></div>

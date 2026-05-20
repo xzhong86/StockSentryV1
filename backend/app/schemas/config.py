@@ -10,3 +10,10 @@ class ConfigStatusItem(SQLModel):
 
 class ConfigStatusResponse(SQLModel):
     items: list[ConfigStatusItem]
+    provider_sources: list[str]
+    realtime_quote_cache_enabled: bool
+    tushare_rt_k_enabled: bool
+
+
+class RuntimeSwitchConfigUpdate(SQLModel):
+    enabled: bool

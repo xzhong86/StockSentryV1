@@ -80,7 +80,7 @@ class AkShareProvider(MarketDataProvider):
         return [
             record
             for record in self._get_realtime_spot_records()
-            if str(record.get("代码") or "").strip() in symbols
+            if _normalize_realtime_symbol(record.get("代码")) in symbols
         ]
 
     def _get_realtime_spot_records(self) -> list[dict[str, Any]]:
@@ -167,3 +167,12 @@ def _parse_cache_datetime(value: Any) -> datetime:
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=MARKET_TIMEZONE)
     return parsed.astimezone(MARKET_TIMEZONE)
+
+
+def _normalize_realtime_symbol(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    for prefix in ("sh", "sz", "bj"):
+        if text.startswith(prefix):
+            text = text[len(prefix):]
+            break
+    return text.zfill(6) if text.isdigit() else text.upper()
