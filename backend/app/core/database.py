@@ -26,9 +26,11 @@ def _apply_sqlite_compat_migrations() -> None:
         "watchlistitem",
         "holding",
         "traderecord",
-        "brokerstrategy",
         "alertrule",
         "alertevent",
+        "monitorrun",
+        "monitorfocus",
+        "monitorsetting",
         "report",
         "systemsetting",
     ]
@@ -92,6 +94,19 @@ def _apply_sqlite_compat_migrations() -> None:
                             "WHERE quantity > 0 AND (updated_at IS NULL OR updated_at = '')"
                         )
                     )
+
+            if table_name == "alertevent":
+                event_columns = {
+                    "run_id": "INTEGER",
+                    "monitor_type": "VARCHAR",
+                    "fingerprint": "VARCHAR",
+                    "score": "FLOAT DEFAULT 0",
+                }
+                for column_name, column_type in event_columns.items():
+                    if column_name not in columns:
+                        connection.execute(
+                            text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
+                        )
 
         if "holdinghistory" in existing_tables:
             history_columns = {

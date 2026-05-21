@@ -19,8 +19,6 @@
 | `Market` | 股票市场 | `SSE`、`SZSE`、`BSE` |
 | `AttentionLevel` | 关注等级 | `low`、`medium`、`high` |
 | `TradeType` | 买卖方向 | `buy`、`sell` |
-| `StrategyType` | 券商策略类型 | `buy_condition`、`sell_condition`、`stop_loss`、`take_profit`、`grid`、`manual` |
-| `StrategyStatus` | 策略状态 | `active`、`paused`、`expired` |
 | `AlertSeverity` | 提醒严重度 | `info`、`watch`、`warning`、`critical` |
 | `ReportType` | 报告类型 | `pre_market`、`midday`、`post_market`、`event` |
 | `ReportStatus` | 报告状态 | `generating`、`completed`、`failed` |
@@ -181,28 +179,6 @@
 | `created_at` | 交易记录创建时间 |
 | `updated_at` | 交易记录最后更新时间 |
 
-## `brokerstrategy` 券商策略表
-
-保存用户在券商系统中设置或参考的策略记录。系统不直接执行交易。
-
-| 字段 | 作用 |
-| --- | --- |
-| `id` | 策略主键 |
-| `user_id` | 关联 `user.id` |
-| `stock_id` | 关联 `stock.id` |
-| `strategy_type` | 策略类型，见 `StrategyType` |
-| `status` | 策略状态，见 `StrategyStatus` |
-| `trigger_price` | 触发价格 |
-| `upper_price` | 网格或区间上沿 |
-| `lower_price` | 网格或区间下沿 |
-| `grid_step` | 网格间距 |
-| `per_grid_amount` | 每格金额或数量 |
-| `start_date` | 策略开始日期 |
-| `end_date` | 策略结束日期 |
-| `note` | 策略备注 |
-| `created_at` | 策略创建时间 |
-| `updated_at` | 策略最后更新时间 |
-
 ## `aianalysisprofile` AI 分析配置表
 
 保存 AI 分析风格和偏好配置。
@@ -259,40 +235,81 @@
 | `raw_content` | 原始内容 |
 | `fetched_at` | 拉取时间 |
 
-## `alertrule` 提醒规则表
-
-保存用户配置的提醒规则。
-
-| 字段 | 作用 |
-| --- | --- |
-| `id` | 规则主键 |
-| `user_id` | 关联 `user.id` |
-| `stock_id` | 关联 `stock.id`，为空时可表示全局规则 |
-| `rule_type` | 规则类型 |
-| `enabled` | 是否启用 |
-| `threshold` | 阈值 |
-| `params` | 规则参数，JSON |
-| `notify_bark` | 是否通过 Bark 通知 |
-| `notify_email` | 是否通过邮件通知 |
-| `created_at` | 规则创建时间 |
-| `updated_at` | 规则最后更新时间 |
-
 ## `alertevent` 提醒事件表
 
-保存已经触发的提醒事件。
+保存监控系统已经触发的提醒事件。事件通过 `fingerprint` 做冷却去重，提醒页面读取该表作为历史记录。
 
 | 字段 | 作用 |
 | --- | --- |
 | `id` | 事件主键 |
 | `user_id` | 关联 `user.id` |
 | `stock_id` | 关联 `stock.id` |
-| `rule_id` | 关联 `alertrule.id` |
+| `run_id` | 关联 `monitorrun.id` |
+| `monitor_type` | 监控类型，例如持仓成本偏离、连续涨跌、阶段新高新低 |
+| `fingerprint` | 事件指纹，用于识别同类触发并去重 |
 | `severity` | 严重度，见 `AlertSeverity` |
 | `title` | 提醒标题 |
 | `message` | 提醒内容 |
+| `score` | 事件分数，用于重点关注聚合 |
 | `status` | 事件状态，例如新建、已读、已处理等 |
 | `event_time` | 事件发生时间 |
 | `raw_context` | 触发时的上下文，JSON |
+
+## `monitorrun` 监控扫描表
+
+记录每次监控扫描的输入规模、输出数量、数据源和错误，便于排查定时扫描和手动扫描结果。
+
+| 字段 | 作用 |
+| --- | --- |
+| `id` | 扫描主键 |
+| `user_id` | 关联 `user.id` |
+| `status` | 扫描状态 |
+| `started_at` | 扫描开始时间 |
+| `finished_at` | 扫描结束时间 |
+| `checked_stocks` | 检查股票数量 |
+| `checked_holdings` | 检查持仓数量 |
+| `checked_watchlist` | 检查关注池条目数量 |
+| `created_events` | 新增提醒事件数量 |
+| `skipped_duplicates` | 因冷却去重跳过的事件数量 |
+| `focus_count` | 本次生成的重点关注股票数量 |
+| `source` | 行情数据源 |
+| `errors` | 扫描错误列表，JSON |
+
+## `monitorfocus` 重点关注表
+
+保存最近一次监控扫描后需要重点关注的股票，供监控系统页面展示。
+
+| 字段 | 作用 |
+| --- | --- |
+| `id` | 重点关注主键 |
+| `user_id` | 关联 `user.id` |
+| `stock_id` | 关联 `stock.id` |
+| `run_id` | 关联 `monitorrun.id` |
+| `severity` | 聚合后的严重度 |
+| `score` | 聚合分数 |
+| `event_count` | 参与聚合的触发条件数量 |
+| `reasons` | 重点关注原因列表，JSON |
+| `raw_context` | 聚合上下文，JSON |
+| `updated_at` | 重点关注更新时间 |
+
+## `monitorsetting` 监控设置表
+
+保存监控系统的用户级配置。第一版以系统内置规则加参数为主，不再使用旧的价格上破、下破、涨跌幅规则表。
+
+| 字段 | 作用 |
+| --- | --- |
+| `id` | 设置主键 |
+| `user_id` | 关联 `user.id` |
+| `enabled` | 是否启用监控 |
+| `settings` | 监控参数，例如冷却时间、持仓成本偏离阈值、连续涨跌天数、阶段高低点窗口、规则开关和规则适用股票组等 |
+| `created_at` | 设置创建时间 |
+| `updated_at` | 设置最后更新时间 |
+
+`settings` 中的常用键：
+
+- `enabled_rules`：内置规则开关。关闭后该规则在下次扫描不再触发。
+- `rule_target_groups`：非持仓类规则适用的股票组。可选组包括 `holding`（持仓股票）、`all_watchlist`（所有关注股票）、`high_attention`（高关注股票）、`medium_high_attention`（中高关注股票）。
+- `focus_score_threshold`：重点关注分数线。监控事件会按股票聚合，单条事件分数、触发条数、Warning/Critical 等级会共同影响最终分数。
 
 ## `report` 报告表
 

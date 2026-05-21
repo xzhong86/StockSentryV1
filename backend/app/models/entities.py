@@ -13,8 +13,6 @@ from app.models.enums import (
     Market,
     ReportStatus,
     ReportType,
-    StrategyStatus,
-    StrategyType,
     TradeType,
 )
 
@@ -151,22 +149,6 @@ class TradeRecord(TimestampMixin, SQLModel, table=True):
     note: str | None = None
 
 
-class BrokerStrategy(TimestampMixin, SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
-    stock_id: int = Field(foreign_key="stock.id", index=True)
-    strategy_type: StrategyType
-    status: StrategyStatus = StrategyStatus.ACTIVE
-    trigger_price: float | None = None
-    upper_price: float | None = None
-    lower_price: float | None = None
-    grid_step: float | None = None
-    per_grid_amount: float | None = None
-    start_date: date | None = None
-    end_date: date | None = None
-    note: str | None = None
-
-
 class MarketSnapshot(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     stock_id: int = Field(foreign_key="stock.id", index=True)
@@ -197,29 +179,56 @@ class NewsItem(SQLModel, table=True):
     fetched_at: datetime = Field(default_factory=utc_now)
 
 
-class AlertRule(TimestampMixin, SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
-    stock_id: int | None = Field(default=None, foreign_key="stock.id", index=True)
-    rule_type: str
-    enabled: bool = True
-    threshold: float | None = None
-    params: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
-    notify_bark: bool = True
-    notify_email: bool = False
-
-
 class AlertEvent(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     stock_id: int | None = Field(default=None, foreign_key="stock.id", index=True)
-    rule_id: int | None = Field(default=None, foreign_key="alertrule.id")
+    run_id: int | None = Field(default=None, foreign_key="monitorrun.id", index=True)
+    monitor_type: str | None = Field(default=None, index=True)
+    fingerprint: str | None = Field(default=None, index=True)
     severity: AlertSeverity = AlertSeverity.INFO
     title: str
     message: str
+    score: float = 0
     status: str = "new"
     event_time: datetime = Field(default_factory=utc_now)
     raw_context: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+
+
+class MonitorRun(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
+    status: str = "running"
+    started_at: datetime = Field(default_factory=utc_now)
+    finished_at: datetime | None = None
+    checked_stocks: int = 0
+    checked_holdings: int = 0
+    checked_watchlist: int = 0
+    created_events: int = 0
+    skipped_duplicates: int = 0
+    focus_count: int = 0
+    source: str = "unavailable"
+    errors: list[dict[str, str]] = Field(default_factory=list, sa_column=Column(JSON))
+
+
+class MonitorFocus(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
+    stock_id: int = Field(foreign_key="stock.id", index=True)
+    run_id: int | None = Field(default=None, foreign_key="monitorrun.id", index=True)
+    severity: AlertSeverity = AlertSeverity.WATCH
+    score: float = 0
+    event_count: int = 0
+    reasons: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    raw_context: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    updated_at: datetime = Field(default_factory=utc_now, index=True)
+
+
+class MonitorSetting(TimestampMixin, SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
+    enabled: bool = True
+    settings: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
 
 
 class Report(SQLModel, table=True):

@@ -18,21 +18,6 @@ class TradeType(StrEnum):
     SELL = "sell"
 
 
-class StrategyType(StrEnum):
-    BUY_CONDITION = "buy_condition"
-    SELL_CONDITION = "sell_condition"
-    STOP_LOSS = "stop_loss"
-    TAKE_PROFIT = "take_profit"
-    GRID = "grid"
-    MANUAL = "manual"
-
-
-class StrategyStatus(StrEnum):
-    ACTIVE = "active"
-    PAUSED = "paused"
-    EXPIRED = "expired"
-
-
 class AlertSeverity(StrEnum):
     INFO = "info"
     WATCH = "watch"

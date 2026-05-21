@@ -10,9 +10,10 @@ from app.api.users import router as users_router
 from app.models import (
     AiAnalysisProfile,
     AlertEvent,
-    AlertRule,
-    BrokerStrategy,
     Holding,
+    MonitorFocus,
+    MonitorRun,
+    MonitorSetting,
     Report,
     SystemSetting,
     TradeRecord,
@@ -32,9 +33,10 @@ api_router.include_router(build_crud_router(WatchlistGroup, "/watchlist-groups",
 api_router.include_router(build_crud_router(WatchlistItem, "/watchlist-items", ["watchlist"]))
 api_router.include_router(build_crud_router(Holding, "/holdings", ["portfolio"]))
 api_router.include_router(build_crud_router(TradeRecord, "/trades", ["portfolio"]))
-api_router.include_router(build_crud_router(BrokerStrategy, "/strategies", ["strategies"]))
-api_router.include_router(build_crud_router(AlertRule, "/alert-rules", ["alerts"]))
 api_router.include_router(build_crud_router(AlertEvent, "/alert-events", ["alerts"]))
+api_router.include_router(build_crud_router(MonitorRun, "/monitor-runs", ["monitor"]))
+api_router.include_router(build_crud_router(MonitorFocus, "/monitor-focus", ["monitor"]))
+api_router.include_router(build_crud_router(MonitorSetting, "/monitor-settings", ["monitor"]))
 api_router.include_router(build_crud_router(Report, "/reports", ["reports"]))
 api_router.include_router(build_crud_router(AiAnalysisProfile, "/ai-profiles", ["ai"]))
 api_router.include_router(build_crud_router(SystemSetting, "/settings", ["settings"]))

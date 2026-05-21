@@ -1,80 +1,22 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
-from app.alerts.service import AlertMonitor
+from app.alerts.service import AlertMonitor, DEFAULT_MONITOR_SETTINGS
 from app.api.deps import get_current_user
 from app.core.database import get_session
-from app.models import AlertEvent, AlertRule, Stock, User
+from app.models import AlertEvent, MonitorFocus, MonitorRun, MonitorSetting, Stock, User
 from app.models.base import utc_now
 from app.schemas.alerts import (
     AlertEventRead,
-    AlertRuleCreate,
-    AlertRuleRead,
-    AlertRuleUpdate,
     AlertScanResponse,
     AlertStockRef,
+    MonitorFocusRead,
+    MonitorRunRead,
+    MonitorSettingRead,
+    MonitorSettingUpdate,
 )
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
-
-
-@router.get("/rules", response_model=list[AlertRuleRead])
-def list_alert_rules(
-    session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_user),
-):
-    rules = session.exec(
-        select(AlertRule)
-        .where(AlertRule.user_id == current_user.id)
-        .order_by(AlertRule.enabled.desc(), AlertRule.id.desc())
-    ).all()
-    return _build_rule_reads(session, current_user.id, rules)
-
-
-@router.post("/rules", response_model=AlertRuleRead)
-def create_alert_rule(
-    payload: AlertRuleCreate,
-    session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_user),
-):
-    _ensure_user_stock(session, current_user.id, payload.stock_id)
-    rule = AlertRule(**payload.model_dump(exclude={"notify_bark"}), user_id=current_user.id, notify_bark=True)
-    session.add(rule)
-    session.commit()
-    session.refresh(rule)
-    return _build_rule_read(rule, _stock_map(session, current_user.id, [rule.stock_id]))
-
-
-@router.put("/rules/{rule_id}", response_model=AlertRuleRead)
-def update_alert_rule(
-    rule_id: int,
-    payload: AlertRuleUpdate,
-    session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_user),
-):
-    rule = _get_user_rule(session, rule_id, current_user.id)
-    data = payload.model_dump(exclude_unset=True, exclude={"notify_bark"})
-    if "stock_id" in data:
-        _ensure_user_stock(session, current_user.id, data["stock_id"])
-    for key, value in data.items():
-        setattr(rule, key, value)
-    rule.updated_at = utc_now()
-    session.add(rule)
-    session.commit()
-    session.refresh(rule)
-    return _build_rule_read(rule, _stock_map(session, current_user.id, [rule.stock_id]))
-
-
-@router.delete("/rules/{rule_id}")
-def delete_alert_rule(
-    rule_id: int,
-    session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_user),
-):
-    rule = _get_user_rule(session, rule_id, current_user.id)
-    session.delete(rule)
-    session.commit()
-    return {"message": "Deleted"}
 
 
 @router.get("/events", response_model=list[AlertEventRead])
@@ -110,6 +52,62 @@ def update_alert_event_status(
     return _build_event_read(event, _stock_map(session, current_user.id, [event.stock_id]))
 
 
+@router.get("/monitor/focus", response_model=list[MonitorFocusRead])
+def list_monitor_focus(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    items = session.exec(
+        select(MonitorFocus)
+        .where(MonitorFocus.user_id == current_user.id)
+        .order_by(MonitorFocus.score.desc(), MonitorFocus.updated_at.desc())
+    ).all()
+    return _build_focus_reads(session, current_user.id, items)
+
+
+@router.get("/monitor/runs", response_model=list[MonitorRunRead])
+def list_monitor_runs(
+    limit: int = 20,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    safe_limit = min(max(limit, 1), 100)
+    runs = session.exec(
+        select(MonitorRun)
+        .where(MonitorRun.user_id == current_user.id)
+        .order_by(MonitorRun.started_at.desc(), MonitorRun.id.desc())
+        .limit(safe_limit)
+    ).all()
+    return [_build_run_read(run) for run in runs]
+
+
+@router.get("/monitor/settings", response_model=MonitorSettingRead)
+def get_monitor_settings(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    setting = _get_or_create_setting(session, current_user.id)
+    return _build_setting_read(setting)
+
+
+@router.put("/monitor/settings", response_model=MonitorSettingRead)
+def update_monitor_settings(
+    payload: MonitorSettingUpdate,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    setting = _get_or_create_setting(session, current_user.id)
+    if payload.enabled is not None:
+        setting.enabled = payload.enabled
+    if payload.settings is not None:
+        setting.settings = _merge_monitor_settings(payload.settings)
+    setting.updated_at = utc_now()
+    session.add(setting)
+    session.commit()
+    session.refresh(setting)
+    return _build_setting_read(setting)
+
+
 @router.post("/scan", response_model=AlertScanResponse)
 async def scan_alerts(
     send_notifications: bool = True,
@@ -118,50 +116,24 @@ async def scan_alerts(
 ):
     result = await AlertMonitor(session).scan_user(current_user.id, send_notifications=send_notifications)
     return AlertScanResponse(
-        checked_rules=result.checked_rules,
-        checked_strategies=result.checked_strategies,
+        run=_build_run_read(result.run),
         created_events=_build_event_reads(session, current_user.id, result.created_events),
+        focus_items=_build_focus_reads(session, current_user.id, result.focus_items),
         skipped_duplicates=result.skipped_duplicates,
         source=result.source,
         errors=result.errors,
     )
 
 
-def _get_user_rule(session: Session, rule_id: int, user_id: int) -> AlertRule:
-    rule = session.get(AlertRule, rule_id)
-    if not rule or rule.user_id != user_id:
-        raise HTTPException(status_code=404, detail="Alert rule not found")
-    return rule
-
-
-def _ensure_user_stock(session: Session, user_id: int, stock_id: int | None) -> None:
-    if stock_id is None:
-        return
-    stock = session.get(Stock, stock_id)
-    if not stock or stock.user_id != user_id:
-        raise HTTPException(status_code=404, detail="Stock not found")
-
-
-def _build_rule_reads(session: Session, user_id: int, rules: list[AlertRule]) -> list[AlertRuleRead]:
-    stocks = _stock_map(session, user_id, [rule.stock_id for rule in rules])
-    return [_build_rule_read(rule, stocks) for rule in rules]
-
-
-def _build_rule_read(rule: AlertRule, stocks: dict[int, Stock]) -> AlertRuleRead:
-    return AlertRuleRead(
-        id=rule.id or 0,
-        user_id=rule.user_id,
-        stock_id=rule.stock_id,
-        stock=_build_stock_ref(stocks.get(rule.stock_id)) if rule.stock_id is not None else None,
-        rule_type=rule.rule_type,
-        enabled=rule.enabled,
-        threshold=rule.threshold,
-        params=rule.params,
-        notify_bark=rule.notify_bark,
-        notify_email=rule.notify_email,
-        created_at=rule.created_at,
-        updated_at=rule.updated_at,
-    )
+def _get_or_create_setting(session: Session, user_id: int | None) -> MonitorSetting:
+    setting = session.exec(select(MonitorSetting).where(MonitorSetting.user_id == user_id)).first()
+    if setting is not None:
+        return setting
+    setting = MonitorSetting(user_id=user_id, enabled=True, settings=DEFAULT_MONITOR_SETTINGS.copy())
+    session.add(setting)
+    session.commit()
+    session.refresh(setting)
+    return setting
 
 
 def _build_event_reads(session: Session, user_id: int, events: list[AlertEvent]) -> list[AlertEventRead]:
@@ -175,14 +147,82 @@ def _build_event_read(event: AlertEvent, stocks: dict[int, Stock]) -> AlertEvent
         user_id=event.user_id,
         stock_id=event.stock_id,
         stock=_build_stock_ref(stocks.get(event.stock_id)) if event.stock_id is not None else None,
-        rule_id=event.rule_id,
+        run_id=event.run_id,
+        monitor_type=event.monitor_type,
+        fingerprint=event.fingerprint,
         severity=event.severity,
         title=event.title,
         message=event.message,
+        score=event.score,
         status=event.status,
         event_time=event.event_time,
         raw_context=event.raw_context,
     )
+
+
+def _build_focus_reads(session: Session, user_id: int, items: list[MonitorFocus]) -> list[MonitorFocusRead]:
+    stocks = _stock_map(session, user_id, [item.stock_id for item in items])
+    return [_build_focus_read(item, stocks) for item in items]
+
+
+def _build_focus_read(item: MonitorFocus, stocks: dict[int, Stock]) -> MonitorFocusRead:
+    return MonitorFocusRead(
+        id=item.id or 0,
+        user_id=item.user_id,
+        stock_id=item.stock_id,
+        stock=_build_stock_ref(stocks.get(item.stock_id)),
+        run_id=item.run_id,
+        severity=item.severity,
+        score=item.score,
+        event_count=item.event_count,
+        reasons=item.reasons,
+        raw_context=item.raw_context,
+        updated_at=item.updated_at,
+    )
+
+
+def _build_run_read(run: MonitorRun) -> MonitorRunRead:
+    return MonitorRunRead(
+        id=run.id or 0,
+        user_id=run.user_id,
+        status=run.status,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        checked_stocks=run.checked_stocks,
+        checked_holdings=run.checked_holdings,
+        checked_watchlist=run.checked_watchlist,
+        created_events=run.created_events,
+        skipped_duplicates=run.skipped_duplicates,
+        focus_count=run.focus_count,
+        source=run.source,
+        errors=run.errors,
+    )
+
+
+def _build_setting_read(setting: MonitorSetting) -> MonitorSettingRead:
+    return MonitorSettingRead(
+        id=setting.id or 0,
+        user_id=setting.user_id,
+        enabled=setting.enabled,
+        settings=_merge_monitor_settings(setting.settings),
+        created_at=setting.created_at,
+        updated_at=setting.updated_at,
+    )
+
+
+def _merge_monitor_settings(settings: dict | None) -> dict:
+    merged = {**DEFAULT_MONITOR_SETTINGS, **(settings or {})}
+    enabled_rules = merged.get("enabled_rules")
+    merged["enabled_rules"] = {
+        **DEFAULT_MONITOR_SETTINGS["enabled_rules"],
+        **(enabled_rules if isinstance(enabled_rules, dict) else {}),
+    }
+    rule_target_groups = merged.get("rule_target_groups")
+    merged["rule_target_groups"] = {
+        **DEFAULT_MONITOR_SETTINGS["rule_target_groups"],
+        **(rule_target_groups if isinstance(rule_target_groups, dict) else {}),
+    }
+    return merged
 
 
 def _stock_map(session: Session, user_id: int, stock_ids: list[int | None]) -> dict[int, Stock]:

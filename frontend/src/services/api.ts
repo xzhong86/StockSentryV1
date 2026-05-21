@@ -309,50 +309,66 @@ export type AlertStockRef = {
   name: string;
 };
 
-export type AlertRule = {
-  id: number;
-  user_id?: number | null;
-  stock_id?: number | null;
-  stock?: AlertStockRef | null;
-  rule_type: string;
-  enabled: boolean;
-  threshold?: number | null;
-  params: Record<string, unknown>;
-  notify_bark: boolean;
-  notify_email: boolean;
-  created_at: string;
-  updated_at: string;
-};
-
-export type AlertRuleCreate = {
-  stock_id?: number | null;
-  rule_type: string;
-  enabled?: boolean;
-  threshold?: number | null;
-  params?: Record<string, unknown>;
-  notify_email?: boolean;
-};
-
-export type AlertRuleUpdate = Partial<AlertRuleCreate>;
-
 export type AlertEvent = {
   id: number;
   user_id?: number | null;
   stock_id?: number | null;
   stock?: AlertStockRef | null;
-  rule_id?: number | null;
+  run_id?: number | null;
+  monitor_type?: string | null;
+  fingerprint?: string | null;
   severity: AlertSeverity;
   title: string;
   message: string;
+  score: number;
   status: string;
   event_time: string;
   raw_context: Record<string, unknown>;
 };
 
+export type MonitorRun = {
+  id: number;
+  user_id?: number | null;
+  status: string;
+  started_at: string;
+  finished_at?: string | null;
+  checked_stocks: number;
+  checked_holdings: number;
+  checked_watchlist: number;
+  created_events: number;
+  skipped_duplicates: number;
+  focus_count: number;
+  source: string;
+  errors: Array<{ source: string; error: string }>;
+};
+
+export type MonitorFocus = {
+  id: number;
+  user_id?: number | null;
+  stock_id: number;
+  stock?: AlertStockRef | null;
+  run_id?: number | null;
+  severity: AlertSeverity;
+  score: number;
+  event_count: number;
+  reasons: string[];
+  raw_context: Record<string, unknown>;
+  updated_at: string;
+};
+
+export type MonitorSetting = {
+  id: number;
+  user_id?: number | null;
+  enabled: boolean;
+  settings: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+};
+
 export type AlertScanResult = {
-  checked_rules: number;
-  checked_strategies: number;
+  run: MonitorRun;
   created_events: AlertEvent[];
+  focus_items: MonitorFocus[];
   skipped_duplicates: number;
   source: string;
   errors: Array<{ source: string; error: string }>;
@@ -579,32 +595,27 @@ export function applyBrokerScreenshotImport(payload: {
   });
 }
 
-export function listAlertRules() {
-  return request<AlertRule[]>("/alerts/rules");
-}
-
-export function createAlertRule(rule: AlertRuleCreate) {
-  return request<AlertRule>("/alerts/rules", {
-    method: "POST",
-    body: JSON.stringify(rule)
-  });
-}
-
-export function updateAlertRule(ruleId: number, rule: AlertRuleUpdate) {
-  return request<AlertRule>(`/alerts/rules/${ruleId}`, {
-    method: "PUT",
-    body: JSON.stringify(rule)
-  });
-}
-
-export function deleteAlertRule(ruleId: number) {
-  return request<{ message: string }>(`/alerts/rules/${ruleId}`, {
-    method: "DELETE"
-  });
-}
-
 export function listAlertEvents(limit = 50) {
   return request<AlertEvent[]>(`/alerts/events?limit=${limit}`);
+}
+
+export function listMonitorFocus() {
+  return request<MonitorFocus[]>("/alerts/monitor/focus");
+}
+
+export function listMonitorRuns(limit = 20) {
+  return request<MonitorRun[]>(`/alerts/monitor/runs?limit=${limit}`);
+}
+
+export function getMonitorSetting() {
+  return request<MonitorSetting>("/alerts/monitor/settings");
+}
+
+export function updateMonitorSetting(payload: Partial<Pick<MonitorSetting, "enabled" | "settings">>) {
+  return request<MonitorSetting>("/alerts/monitor/settings", {
+    method: "PUT",
+    body: JSON.stringify(payload)
+  });
 }
 
 export function scanAlerts(sendNotifications = true) {
