@@ -204,7 +204,8 @@ class AlertMonitor:
             if send_notifications:
                 await self._send_bark_notifications(created_events)
 
-        focus_items = self._refresh_focus_items(user_id, run.id, candidates, settings)
+        focus_items = self._refresh_focus_items(user_id, run.id, stocks, candidates, settings)
+        focus_count = sum(1 for item in focus_items if item.raw_context.get("is_focus") is True)
 
         run.status = "completed"
         run.finished_at = utc_now()
@@ -213,7 +214,7 @@ class AlertMonitor:
         run.checked_watchlist = len(watch_items)
         run.created_events = len(created_events)
         run.skipped_duplicates = skipped_duplicates
-        run.focus_count = len(focus_items)
+        run.focus_count = focus_count
         run.source = _join_sources(quote_result["source"], history_source)
         run.errors = [*quote_result["errors"], *history_errors]
         self.session.add(run)
@@ -242,11 +243,16 @@ class AlertMonitor:
         self,
         user_id: int,
         run_id: int | None,
+        stocks: list[Stock],
         candidates: list[MonitorCandidate],
         settings: dict[str, Any],
     ) -> list[MonitorFocus]:
         threshold = float(settings["focus_score_threshold"])
-        grouped: dict[int, list[MonitorCandidate]] = {}
+        grouped: dict[int, list[MonitorCandidate]] = {
+            stock.id: []
+            for stock in stocks
+            if stock.id is not None
+        }
         for candidate in candidates:
             if candidate.stock.id is not None:
                 grouped.setdefault(candidate.stock.id, []).append(candidate)
@@ -254,20 +260,23 @@ class AlertMonitor:
         self.session.exec(delete(MonitorFocus).where(MonitorFocus.user_id == user_id))
         focus_items: list[MonitorFocus] = []
         for stock_id, stock_candidates in grouped.items():
-            score = _focus_score(stock_candidates)
-            if score < threshold:
-                continue
+            score = _focus_score(stock_candidates) if stock_candidates else 0
+            is_focus = score >= threshold
             focus = MonitorFocus(
                 user_id=user_id,
                 stock_id=stock_id,
                 run_id=run_id,
-                severity=_focus_severity(score, stock_candidates),
+                severity=_focus_severity(score, stock_candidates) if stock_candidates else AlertSeverity.INFO,
                 score=score,
                 event_count=len(stock_candidates),
-                reasons=[candidate.title for candidate in stock_candidates[:5]],
+                reasons=[candidate.title for candidate in stock_candidates[:5]]
+                if stock_candidates
+                else ["未触发监控规则"],
                 raw_context={
+                    "is_focus": is_focus,
+                    "focus_score_threshold": threshold,
                     "monitor_types": sorted({candidate.monitor_type for candidate in stock_candidates}),
-                    "max_event_score": max(candidate.score for candidate in stock_candidates),
+                    "max_event_score": max((candidate.score for candidate in stock_candidates), default=0),
                     "events": [
                         {
                             "monitor_type": candidate.monitor_type,
@@ -409,11 +418,11 @@ def _evaluate_new_extreme(
     if not _rule_enabled(settings, MONITOR_NEW_EXTREME):
         return candidates
     scope = _scope_name(item, is_holding)
-    for window in _int_list(settings["holding_extreme_windows"]):
-        if window in features.new_high_windows:
-            candidates.append(_extreme_candidate(stock, scope, "high", window, AlertSeverity.WATCH))
-        if window in features.new_low_windows:
-            candidates.append(_extreme_candidate(stock, scope, "low", window, AlertSeverity.WARNING))
+    configured_windows = _int_list(settings["holding_extreme_windows"])
+    for window in _dominant_extreme_windows(features.new_high_windows, configured_windows):
+        candidates.append(_extreme_candidate(stock, scope, "high", window, AlertSeverity.WATCH))
+    for window in _dominant_extreme_windows(features.new_low_windows, configured_windows):
+        candidates.append(_extreme_candidate(stock, scope, "low", window, AlertSeverity.WARNING))
     return candidates
 
 
@@ -431,9 +440,10 @@ def _evaluate_watchlist_new_low(
     attention_bonus = {"high": 12, "medium": 5, "low": 0}.get(attention_level or "", 0)
     scope = "holding" if is_holding else "watchlist"
     scope_label = "持仓" if is_holding else "关注池"
-    for window in _int_list(settings["watchlist_new_low_windows"]):
-        if window not in features.new_low_windows:
-            continue
+    for window in _dominant_extreme_windows(
+        features.new_low_windows,
+        _int_list(settings["watchlist_new_low_windows"]),
+    ):
         months = max(round(window / 21), 1)
         severity = AlertSeverity.WARNING if months >= 3 else AlertSeverity.WATCH
         candidates.append(
@@ -455,6 +465,13 @@ def _evaluate_watchlist_new_low(
             )
         )
     return candidates
+
+
+def _dominant_extreme_windows(matched_windows: list[int], configured_windows: list[int]) -> list[int]:
+    matched_configured_windows = sorted({window for window in configured_windows if window in matched_windows})
+    if not matched_configured_windows:
+        return []
+    return [matched_configured_windows[-1]]
 
 
 def _scope_name(item: WatchlistItem | None, is_holding: bool) -> str:

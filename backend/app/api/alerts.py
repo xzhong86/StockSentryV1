@@ -172,6 +172,7 @@ def _build_focus_read(item: MonitorFocus, stocks: dict[int, Stock]) -> MonitorFo
         stock_id=item.stock_id,
         stock=_build_stock_ref(stocks.get(item.stock_id)),
         run_id=item.run_id,
+        is_focus=item.raw_context.get("is_focus") is not False,
         severity=item.severity,
         score=item.score,
         event_count=item.event_count,

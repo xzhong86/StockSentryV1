@@ -110,6 +110,13 @@ const defaultRuleTargetGroups: Record<string, string[]> = {
   watchlist_new_low: ["all_watchlist"]
 };
 
+const monitorScheduleItems = [
+  "交易日 09:30 开始第一次自动扫描",
+  "上午 10:00 / 10:30 / 11:00 / 11:30 继续扫描",
+  "下午 13:00 / 13:30 / 14:00 / 14:30 / 15:00 继续扫描",
+  "每次执行前会再次确认当前是 A 股交易时间"
+];
+
 export function MonitorPage() {
   const [focusItems, setFocusItems] = useState<MonitorFocus[]>([]);
   const [runs, setRuns] = useState<MonitorRun[]>([]);
@@ -117,6 +124,7 @@ export function MonitorPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isScanning, setIsScanning] = useState(false);
   const [isRuleDialogOpen, setIsRuleDialogOpen] = useState(false);
+  const [isMonitorSettingsOpen, setIsMonitorSettingsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<AlertScanResult | null>(null);
 
@@ -159,6 +167,8 @@ export function MonitorPage() {
   }
 
   const latestRun = scanResult?.run ?? runs[0] ?? null;
+  const focusOnlyItems = focusItems.filter((item) => item.is_focus);
+  const secondaryScanItems = focusItems.filter((item) => !item.is_focus);
 
   return (
     <>
@@ -169,6 +179,9 @@ export function MonitorPage() {
           <div className="monitor-header-actions">
             <button className="secondary-button" onClick={() => setIsRuleDialogOpen(true)} type="button">
               规则设置
+            </button>
+            <button className="secondary-button" onClick={() => setIsMonitorSettingsOpen(true)} type="button">
+              监控设置
             </button>
             <button className="primary-button" disabled={isScanning} onClick={handleScan} type="button">
               {isScanning ? "扫描中" : "立即扫描"}
@@ -181,7 +194,7 @@ export function MonitorPage() {
 
       <section className="panel alert-scan-summary">
         <div>
-          <strong>重点关注 {latestRun?.focus_count ?? focusItems.length} 只</strong>
+          <strong>重点关注 {latestRun?.focus_count ?? focusOnlyItems.length} 只</strong>
           <span>
             股票 {latestRun?.checked_stocks ?? 0} 只，持仓 {latestRun?.checked_holdings ?? 0} 只，
             关注池 {latestRun?.checked_watchlist ?? 0} 只，新增提醒 {latestRun?.created_events ?? 0} 条，
@@ -194,29 +207,34 @@ export function MonitorPage() {
       <section className="panel">
         <div className="panel-title">
           <h2>重点关注</h2>
-          <span>{focusItems.length} 只</span>
+          <span>{focusOnlyItems.length} 只</span>
         </div>
         <div className="alert-rule-list">
-          {focusItems.map((item) => (
-            <article className={`alert-rule-card ${item.severity}`} key={item.id}>
-              <div>
-                <strong>{item.stock?.name ?? "未知股票"}</strong>
-                <span>{item.stock?.ts_code ?? "-"} · {severityLabels[item.severity]} · {item.event_count} 条触发</span>
-              </div>
-              <div>
-                <strong>{item.score.toFixed(0)}</strong>
-                <span>监控评分</span>
-              </div>
-              <div>
-                {item.reasons.slice(0, 3).map((reason) => (
-                  <span key={reason}>{reason}</span>
-                ))}
-              </div>
-            </article>
+          {focusOnlyItems.map((item) => (
+            <MonitorResultCard item={item} key={item.id} />
           ))}
-          {focusItems.length === 0 && !isLoading ? <div className="empty-state">暂无重点关注股票</div> : null}
+          {focusOnlyItems.length === 0 && !isLoading ? <div className="empty-state">暂无重点关注股票</div> : null}
           {isLoading ? <div className="empty-state">加载中</div> : null}
         </div>
+      </section>
+
+      <section className="panel">
+        <details className="monitor-secondary-results">
+          <summary>
+            <div>
+              <h2>未入重点关注</h2>
+              <span>低于关注分数线的扫描结果</span>
+            </div>
+            <strong>{secondaryScanItems.length} 只</strong>
+          </summary>
+          <div className="alert-rule-list">
+            {secondaryScanItems.map((item) => (
+              <MonitorResultCard item={item} key={item.id} />
+            ))}
+            {secondaryScanItems.length === 0 && !isLoading ? <div className="empty-state">暂无低分扫描结果</div> : null}
+            {isLoading ? <div className="empty-state">加载中</div> : null}
+          </div>
+        </details>
       </section>
 
       <section className="panel">
@@ -245,7 +263,49 @@ export function MonitorPage() {
           onSaved={(nextSetting) => setSetting(nextSetting)}
         />
       ) : null}
+
+      {isMonitorSettingsOpen && setting ? (
+        <MonitorSettingsDialog
+          latestRun={latestRun}
+          setting={setting}
+          onClose={() => setIsMonitorSettingsOpen(false)}
+        />
+      ) : null}
     </>
+  );
+}
+
+type MonitorResultCardProps = {
+  item: MonitorFocus;
+};
+
+function MonitorResultCard({ item }: MonitorResultCardProps) {
+  const ruleEvents = getMonitorRuleEvents(item);
+  return (
+    <article className={`monitor-result-card ${item.severity}`}>
+      <div className="monitor-result-basic">
+        <div>
+          <strong>{item.stock?.name ?? "未知股票"}</strong>
+          <span>{item.stock?.ts_code ?? "-"}</span>
+        </div>
+        <span>{severityLabels[item.severity]} · {item.event_count} 条触发</span>
+      </div>
+      <div className="monitor-result-score">
+        <strong>{item.score.toFixed(0)}</strong>
+        <span>监控评分</span>
+      </div>
+      <div className="monitor-result-rules">
+        {ruleEvents.map((event, index) => (
+          <div className="monitor-result-rule" key={`${event.message}-${index}`}>
+            <div>
+              <strong>{formatMonitorType(event.monitor_type) || item.reasons[index] || "监控规则"}</strong>
+              {typeof event.score === "number" ? <small>{event.score.toFixed(0)} 分</small> : null}
+            </div>
+            <span>{stripStockName(event.message, item.stock?.name)}</span>
+          </div>
+        ))}
+      </div>
+    </article>
   );
 }
 
@@ -393,6 +453,80 @@ function MonitorRulesDialog({ setting, onClose, onSaved }: MonitorRulesDialogPro
   );
 }
 
+type MonitorSettingsDialogProps = {
+  setting: MonitorSetting;
+  latestRun: MonitorRun | null;
+  onClose: () => void;
+};
+
+function MonitorSettingsDialog({ setting, latestRun, onClose }: MonitorSettingsDialogProps) {
+  const cooldownMinutes = getSettingNumber(setting.settings, "cooldown_minutes");
+  const focusScoreThreshold = getSettingNumber(setting.settings, "focus_score_threshold");
+  const historyLookbackDays = getSettingNumber(setting.settings, "history_lookback_days");
+
+  return (
+    <div className="dialog-backdrop" role="presentation">
+      <section className="stock-profile-dialog monitor-settings-dialog" role="dialog" aria-modal="true" aria-label="自动监控设置">
+        <header className="dialog-header">
+          <div>
+            <h2>监控设置</h2>
+            <span>自动扫描计划、运行保护和通知去重设置</span>
+          </div>
+          <div className="dialog-header-actions">
+            <button className="secondary-button" onClick={onClose} type="button">关闭</button>
+          </div>
+        </header>
+        <div className="stock-profile-content monitor-settings-content">
+          <section className="monitor-setting-section">
+            <div className="monitor-setting-section-title">
+              <h3>自动扫描</h3>
+              <span>{setting.enabled ? "已启用" : "已停用"}</span>
+            </div>
+            <div className="monitor-schedule-list">
+              {monitorScheduleItems.map((item) => (
+                <div key={item}>{item}</div>
+              ))}
+            </div>
+          </section>
+
+          <section className="monitor-setting-grid">
+            <div className="monitor-setting-card">
+              <span>交易日保护</span>
+              <strong>A 股交易日历</strong>
+              <p>自动任务触发后会先检查交易日和交易时段；午休、周末、休市日或无法确认交易状态时不会扫描。</p>
+            </div>
+            <div className="monitor-setting-card">
+              <span>通知方式</span>
+              <strong>扫描触发提醒</strong>
+              <p>自动扫描与立即扫描共用同一套监控引擎，产生新提醒时会按当前后端通知配置发送。</p>
+            </div>
+            <div className="monitor-setting-card">
+              <span>冷却去重</span>
+              <strong>{cooldownMinutes == null ? "-" : `${cooldownMinutes} 分钟`}</strong>
+              <p>同一用户、同一股票、同一触发条件在冷却时间内重复命中时，不再新增提醒记录。</p>
+            </div>
+            <div className="monitor-setting-card">
+              <span>重点关注分数线</span>
+              <strong>{focusScoreThreshold == null ? "-" : `${focusScoreThreshold} 分`}</strong>
+              <p>扫描会按股票聚合触发原因，达到分数线后进入监控页面的重点关注列表。</p>
+            </div>
+            <div className="monitor-setting-card">
+              <span>历史行情回看</span>
+              <strong>{historyLookbackDays == null ? "-" : `${historyLookbackDays} 日`}</strong>
+              <p>阶段高低点、连续涨跌等规则会用这段历史行情构建监控特征。</p>
+            </div>
+            <div className="monitor-setting-card">
+              <span>最近扫描</span>
+              <strong>{latestRun ? formatDateTime(latestRun.started_at) : "-"}</strong>
+              <p>{latestRun ? `状态 ${latestRun.status}，新增 ${latestRun.created_events} 条，去重 ${latestRun.skipped_duplicates} 条。` : "暂无扫描记录。"}</p>
+            </div>
+          </section>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function getEnabledRules(settings: Record<string, unknown>) {
   const raw = settings.enabled_rules;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -413,6 +547,59 @@ function getRuleTargetGroups(settings: Record<string, unknown>) {
     ...defaultRuleTargetGroups,
     ...(raw as Record<string, string[]>)
   };
+}
+
+function getSettingNumber(settings: Record<string, unknown>, key: string) {
+  const value = settings[key];
+  return typeof value === "number" ? value : null;
+}
+
+type MonitorRuleEvent = {
+  monitor_type?: string;
+  message: string;
+  score?: number;
+};
+
+function getMonitorRuleEvents(item: MonitorFocus): MonitorRuleEvent[] {
+  const rawEvents = item.raw_context.events;
+  if (Array.isArray(rawEvents) && rawEvents.length > 0) {
+    const events: MonitorRuleEvent[] = [];
+    rawEvents.forEach((event) => {
+      if (!event || typeof event !== "object" || Array.isArray(event)) {
+        return;
+      }
+      const record = event as Record<string, unknown>;
+      const message = typeof record.message === "string" ? record.message : "";
+      if (!message) {
+        return;
+      }
+      events.push({
+        monitor_type: typeof record.monitor_type === "string" ? record.monitor_type : undefined,
+        message,
+        score: typeof record.score === "number" ? record.score : undefined
+      });
+    });
+    return events.slice(0, 6);
+  }
+  return item.reasons.slice(0, 6).map((reason) => ({ message: reason }));
+}
+
+function formatMonitorType(value: string | undefined) {
+  if (!value) {
+    return "";
+  }
+  return builtinRules.find((rule) => rule.key === value)?.name ?? value;
+}
+
+function stripStockName(message: string, stockName: string | undefined) {
+  if (!stockName) {
+    return message;
+  }
+  return message.replace(new RegExp(`^${escapeRegExp(stockName)}[：:，,\\s-]*`), "");
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function formatSettingValue(key: string, value: unknown) {
@@ -445,9 +632,15 @@ function formatSettingValue(key: string, value: unknown) {
 
 function formatDateTime(value: string) {
   return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit"
-  }).format(new Date(value));
+  }).format(parseBackendDate(value));
+}
+
+function parseBackendDate(value: string) {
+  const hasTimezone = /(?:z|[+-]\d{2}:?\d{2})$/i.test(value);
+  return new Date(hasTimezone ? value : `${value}Z`);
 }

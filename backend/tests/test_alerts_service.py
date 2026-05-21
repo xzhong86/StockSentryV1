@@ -1,19 +1,24 @@
 from datetime import date, timedelta
 
+from sqlmodel import Session, SQLModel, create_engine, select
+
 from app.alerts.service import (
+    AlertMonitor,
     AlertQuote,
     KlinePoint,
     MONITOR_CONSECUTIVE_MOVE,
     MONITOR_HOLDING_COST_DEVIATION,
+    MONITOR_NEW_EXTREME,
     MONITOR_WATCHLIST_NEW_LOW,
     StockMonitorFeatures,
     _build_features,
     _evaluate_consecutive_move,
     _evaluate_holding,
+    _evaluate_new_extreme,
     _evaluate_watchlist_new_low,
     _target_stock_ids,
 )
-from app.models import Holding, Stock, WatchlistItem
+from app.models import Holding, MonitorFocus, Stock, WatchlistItem
 from app.models.enums import AlertSeverity, AttentionLevel, Market
 
 
@@ -74,6 +79,43 @@ def test_watchlist_new_low_creates_attention_weighted_candidate():
     assert candidates[0].score > 40
 
 
+def test_new_extreme_keeps_only_longest_matched_window_per_direction():
+    stock = Stock(id=1, user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
+    history = _history(list(range(30, 0, -1)))
+    features = _build_features(stock, AlertQuote(price=1), history, "test", [])
+
+    candidates = _evaluate_new_extreme(
+        stock,
+        None,
+        features,
+        {"holding_extreme_windows": [5, 10, 20]},
+        is_holding=True,
+    )
+
+    assert len(candidates) == 1
+    assert candidates[0].monitor_type == MONITOR_NEW_EXTREME
+    assert candidates[0].fingerprint == "1:new_extreme:holding:low:20d"
+
+
+def test_watchlist_new_low_keeps_only_longest_matched_window():
+    stock = Stock(id=1, user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
+    item = WatchlistItem(id=3, user_id=1, stock_id=1, attention_level=AttentionLevel.HIGH)
+    history = _history(list(range(130, 0, -1)))
+    features = _build_features(stock, AlertQuote(price=1), history, "test", [])
+
+    candidates = _evaluate_watchlist_new_low(
+        stock,
+        item,
+        features,
+        {"watchlist_new_low_windows": [21, 63, 126]},
+        is_holding=False,
+    )
+
+    assert len(candidates) == 1
+    assert candidates[0].monitor_type == MONITOR_WATCHLIST_NEW_LOW
+    assert candidates[0].fingerprint == "1:watchlist_new_low:126d"
+
+
 def test_target_stock_ids_respects_medium_high_attention_group():
     holdings = [Holding(id=1, user_id=1, stock_id=10, quantity=100, average_cost=8)]
     watch_items = [
@@ -104,6 +146,33 @@ def test_target_stock_ids_can_include_holding_group_for_non_holding_rule():
     )
 
     assert stock_ids == {10, 20}
+
+
+def test_refresh_focus_items_keeps_scanned_stocks_without_candidates(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'monitor.sqlite3'}")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        stock = Stock(user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
+        session.add(stock)
+        session.commit()
+        session.refresh(stock)
+
+        items = AlertMonitor(session)._refresh_focus_items(
+            user_id=1,
+            run_id=1,
+            stocks=[stock],
+            candidates=[],
+            settings={"focus_score_threshold": 55},
+        )
+
+        stored_items = session.exec(select(MonitorFocus)).all()
+
+    assert len(items) == 1
+    assert len(stored_items) == 1
+    assert items[0].score == 0
+    assert items[0].event_count == 0
+    assert items[0].raw_context["is_focus"] is False
+    assert items[0].reasons == ["未触发监控规则"]
 
 
 def _history(closes: list[float]) -> list[KlinePoint]:

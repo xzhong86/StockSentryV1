@@ -348,6 +348,7 @@ export type MonitorFocus = {
   stock_id: number;
   stock?: AlertStockRef | null;
   run_id?: number | null;
+  is_focus: boolean;
   severity: AlertSeverity;
   score: number;
   event_count: number;

@@ -51,6 +51,7 @@ class MonitorFocusRead(SQLModel):
     stock_id: int
     stock: AlertStockRef | None = None
     run_id: int | None = None
+    is_focus: bool = True
     severity: AlertSeverity
     score: float
     event_count: int
