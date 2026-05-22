@@ -51,12 +51,14 @@ def create_stock(
         )
     ).first()
     if existing:
+        _get_or_create_watchlist_item(session, existing.id, current_user.id)
         return existing
 
     stock = Stock(**payload.model_dump(), user_id=current_user.id)
     session.add(stock)
     session.commit()
     session.refresh(stock)
+    _get_or_create_watchlist_item(session, stock.id, current_user.id)
     return stock
 
 
