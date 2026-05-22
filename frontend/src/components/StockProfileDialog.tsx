@@ -372,7 +372,7 @@ export function StockProfileDialog({ stock, onClose, initialSection }: StockProf
         {error ? <p className="error-text dialog-error">{error}</p> : null}
 
         <div className="stock-profile-content" ref={contentRef}>
-          <form className="profile-form" id="stock-profile-form" onSubmit={handleSave}>
+          <form className="profile-form" id="stock-profile-form" noValidate onSubmit={handleSave}>
             <section className="profile-section">
               <div className="panel-title">
                 <h2>关注信息</h2>
