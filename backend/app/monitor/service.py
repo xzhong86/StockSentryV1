@@ -12,18 +12,19 @@ from app.providers.manager import provider_manager
 from app.monitor.rules import (
     DEFAULT_MONITOR_SETTINGS,
     MONITOR_CONSECUTIVE_MOVE,
+    MONITOR_MULTI_MONTH_NEW_LOW,
     MONITOR_NEW_EXTREME,
-    MONITOR_WATCHLIST_NEW_LOW,
     AlertQuote,
     KlinePoint,
     MonitorCandidate,
     _build_features,
     _evaluate_consecutive_move,
     _evaluate_holding,
+    _evaluate_multi_month_new_low,
     _evaluate_new_extreme,
-    _evaluate_watchlist_new_low,
     _focus_score,
     _focus_severity,
+    _multi_month_new_low_months,
     _target_stock_ids,
 )
 
@@ -109,7 +110,7 @@ class MonitorService:
         for monitor_type, evaluator in (
             (MONITOR_CONSECUTIVE_MOVE, _evaluate_consecutive_move),
             (MONITOR_NEW_EXTREME, _evaluate_new_extreme),
-            (MONITOR_WATCHLIST_NEW_LOW, _evaluate_watchlist_new_low),
+            (MONITOR_MULTI_MONTH_NEW_LOW, _evaluate_multi_month_new_low),
         ):
             target_stock_ids = _target_stock_ids(settings, monitor_type, holdings, watch_items)
             for stock_id in target_stock_ids:
@@ -355,6 +356,7 @@ def _merge_settings(setting: MonitorSetting) -> dict[str, Any]:
         **DEFAULT_MONITOR_SETTINGS["rule_target_groups"],
         **(settings.get("rule_target_groups") if isinstance(settings.get("rule_target_groups"), dict) else {}),
     }
+    settings["multi_month_new_low_windows"] = _multi_month_new_low_months(settings.get("multi_month_new_low_windows"))
     return settings
 
 

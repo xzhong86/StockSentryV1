@@ -45,12 +45,12 @@ const builtinRules = [
     description: "当目标股票组中的股票创近一周、两周或四周新高新低时触发，用于识别价格区间突破。"
   },
   {
-    key: "watchlist_new_low",
-    name: "关注池阶段新低",
+    key: "multi_month_new_low",
+    name: "触达多月新低",
     scope: "可配置股票组",
     holdingRule: false,
-    params: ["watchlist_new_low_windows"],
-    description: "当目标股票组中的股票创近一月、三月或六月新低时触发，用于发现低位机会或关注逻辑失效。"
+    params: ["multi_month_new_low_windows"],
+    description: "当目标股票组中的股票创近两月、四月或六月新低时触发，用于发现低位机会或关注逻辑失效。"
   }
 ];
 
@@ -61,7 +61,7 @@ const parameterLabels: Record<string, string> = {
   holding_cost_rise_pct: "成本上涨阈值",
   consecutive_days: "连续涨跌天数",
   holding_extreme_windows: "阶段高低点窗口",
-  watchlist_new_low_windows: "关注池新低窗口",
+  multi_month_new_low_windows: "多月新低月份",
   history_lookback_days: "历史行情回看",
   ai_summary_enabled: "AI 整合摘要",
   rule_target_groups: "规则适用股票组"
@@ -107,7 +107,7 @@ const focusScoreFormula = [
 const defaultRuleTargetGroups: Record<string, string[]> = {
   consecutive_move: ["holding"],
   new_extreme: ["holding"],
-  watchlist_new_low: ["all_watchlist"]
+  multi_month_new_low: ["all_watchlist"]
 };
 
 const monitorScheduleItems = [
@@ -610,7 +610,8 @@ function formatSettingValue(key: string, value: unknown) {
     return "适用范围";
   }
   if (Array.isArray(value)) {
-    return value.map((item) => `${item}日`).join(" / ");
+    const unit = key === "multi_month_new_low_windows" ? "个月" : "日";
+    return value.map((item) => `${item}${unit}`).join(" / ");
   }
   if (typeof value === "boolean") {
     return value ? "开启" : "关闭";

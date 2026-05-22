@@ -7,14 +7,14 @@ from app.monitor.rules import (
     KlinePoint,
     MONITOR_CONSECUTIVE_MOVE,
     MONITOR_HOLDING_COST_DEVIATION,
+    MONITOR_MULTI_MONTH_NEW_LOW,
     MONITOR_NEW_EXTREME,
-    MONITOR_WATCHLIST_NEW_LOW,
     StockMonitorFeatures,
     _build_features,
     _evaluate_consecutive_move,
     _evaluate_holding,
+    _evaluate_multi_month_new_low,
     _evaluate_new_extreme,
-    _evaluate_watchlist_new_low,
     _target_stock_ids,
 )
 from app.monitor.service import MonitorService
@@ -66,17 +66,25 @@ def test_consecutive_down_days_creates_holding_candidate():
     assert any(candidate.monitor_type == MONITOR_CONSECUTIVE_MOVE for candidate in candidates)
 
 
-def test_watchlist_new_low_creates_attention_weighted_candidate():
+def test_multi_month_new_low_creates_attention_weighted_candidate():
     stock = Stock(id=1, user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
     item = WatchlistItem(id=3, user_id=1, stock_id=1, attention_level=AttentionLevel.HIGH)
-    history = _history([12, 11.8, 11.6, 11.4, 11.2, 11.0])
+    history = _history_from(date(2026, 3, 1), [12 - index * 0.02 for index in range(83)])
     features = _build_features(stock, AlertQuote(price=11), history, "test", [])
 
-    candidates = _evaluate_watchlist_new_low(stock, item, features, {"watchlist_new_low_windows": [5]}, is_holding=False)
+    candidates = _evaluate_multi_month_new_low(
+        stock,
+        item,
+        features,
+        {"multi_month_new_low_windows": [2]},
+        is_holding=False,
+    )
 
     assert candidates
-    assert candidates[0].monitor_type == MONITOR_WATCHLIST_NEW_LOW
+    assert candidates[0].monitor_type == MONITOR_MULTI_MONTH_NEW_LOW
     assert candidates[0].score > 40
+    assert candidates[0].fingerprint == "1:multi_month_new_low:2m"
+    assert candidates[0].context["window_months"] == 2
 
 
 def test_new_extreme_keeps_only_longest_matched_window_per_direction():
@@ -97,23 +105,47 @@ def test_new_extreme_keeps_only_longest_matched_window_per_direction():
     assert candidates[0].fingerprint == "1:new_extreme:holding:low:20d"
 
 
-def test_watchlist_new_low_keeps_only_longest_matched_window():
+def test_multi_month_new_low_keeps_only_longest_matched_window():
     stock = Stock(id=1, user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
     item = WatchlistItem(id=3, user_id=1, stock_id=1, attention_level=AttentionLevel.HIGH)
-    history = _history(list(range(130, 0, -1)))
+    history = _history_from(date(2025, 10, 1), [220 - index * 0.5 for index in range(234)])
     features = _build_features(stock, AlertQuote(price=1), history, "test", [])
 
-    candidates = _evaluate_watchlist_new_low(
+    candidates = _evaluate_multi_month_new_low(
         stock,
         item,
         features,
-        {"watchlist_new_low_windows": [21, 63, 126]},
+        {"multi_month_new_low_windows": [2, 4, 6]},
         is_holding=False,
     )
 
     assert len(candidates) == 1
-    assert candidates[0].monitor_type == MONITOR_WATCHLIST_NEW_LOW
-    assert candidates[0].fingerprint == "1:watchlist_new_low:126d"
+    assert candidates[0].monitor_type == MONITOR_MULTI_MONTH_NEW_LOW
+    assert candidates[0].fingerprint == "1:multi_month_new_low:6m"
+
+
+def test_multi_month_new_low_uses_calendar_month_window():
+    stock = Stock(id=1, user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
+    item = WatchlistItem(id=3, user_id=1, stock_id=1, attention_level=AttentionLevel.MEDIUM)
+    history = [
+        KlinePoint(trade_date=date(2026, 1, 15), high=11.2, low=10.8, close=11.0),
+        KlinePoint(trade_date=date(2026, 2, 1), high=10.2, low=8.8, close=9.0),
+        KlinePoint(trade_date=date(2026, 3, 25), high=11.2, low=10.8, close=11.0),
+        KlinePoint(trade_date=date(2026, 4, 10), high=11.0, low=10.6, close=10.8),
+        KlinePoint(trade_date=date(2026, 5, 22), high=10.5, low=9.7, close=9.9),
+    ]
+    features = _build_features(stock, AlertQuote(price=9.9), history, "test", [])
+
+    candidates = _evaluate_multi_month_new_low(
+        stock,
+        item,
+        features,
+        {"multi_month_new_low_windows": [2, 4, 6]},
+        is_holding=False,
+    )
+
+    assert len(candidates) == 1
+    assert candidates[0].fingerprint == "1:multi_month_new_low:2m"
 
 
 def test_target_stock_ids_respects_medium_high_attention_group():
@@ -125,8 +157,8 @@ def test_target_stock_ids_respects_medium_high_attention_group():
     ]
 
     stock_ids = _target_stock_ids(
-        {"rule_target_groups": {MONITOR_WATCHLIST_NEW_LOW: ["medium_high_attention"]}},
-        MONITOR_WATCHLIST_NEW_LOW,
+        {"rule_target_groups": {MONITOR_MULTI_MONTH_NEW_LOW: ["medium_high_attention"]}},
+        MONITOR_MULTI_MONTH_NEW_LOW,
         holdings,
         watch_items,
     )
@@ -139,8 +171,8 @@ def test_target_stock_ids_can_include_holding_group_for_non_holding_rule():
     watch_items = [WatchlistItem(id=2, user_id=1, stock_id=20, attention_level=AttentionLevel.HIGH)]
 
     stock_ids = _target_stock_ids(
-        {"rule_target_groups": {MONITOR_WATCHLIST_NEW_LOW: ["holding", "high_attention"]}},
-        MONITOR_WATCHLIST_NEW_LOW,
+        {"rule_target_groups": {MONITOR_MULTI_MONTH_NEW_LOW: ["holding", "high_attention"]}},
+        MONITOR_MULTI_MONTH_NEW_LOW,
         holdings,
         watch_items,
     )
@@ -176,7 +208,10 @@ def test_refresh_focus_items_keeps_scanned_stocks_without_candidates(tmp_path):
 
 
 def _history(closes: list[float]) -> list[KlinePoint]:
-    start = date(2026, 1, 1)
+    return _history_from(date(2026, 1, 1), closes)
+
+
+def _history_from(start: date, closes: list[float]) -> list[KlinePoint]:
     return [
         KlinePoint(
             trade_date=start + timedelta(days=index),

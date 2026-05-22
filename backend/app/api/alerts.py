@@ -6,7 +6,7 @@ from app.core.database import get_session
 from app.models import AlertEvent, MonitorFocus, MonitorRun, MonitorSetting, Stock, User
 from app.models.base import utc_now
 from app.monitor.service import MonitorService
-from app.monitor.rules import DEFAULT_MONITOR_SETTINGS
+from app.monitor.rules import DEFAULT_MONITOR_SETTINGS, _multi_month_new_low_months
 from app.schemas.alerts import (
     AlertEventRead,
     AlertScanResponse,
@@ -224,6 +224,7 @@ def _merge_monitor_settings(settings: dict | None) -> dict:
         **DEFAULT_MONITOR_SETTINGS["rule_target_groups"],
         **(rule_target_groups if isinstance(rule_target_groups, dict) else {}),
     }
+    merged["multi_month_new_low_windows"] = _multi_month_new_low_months(merged.get("multi_month_new_low_windows"))
     return merged
 
 
