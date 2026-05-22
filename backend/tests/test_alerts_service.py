@@ -2,8 +2,7 @@ from datetime import date, timedelta
 
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app.alerts.service import (
-    AlertMonitor,
+from app.monitor.rules import (
     AlertQuote,
     KlinePoint,
     MONITOR_CONSECUTIVE_MOVE,
@@ -18,6 +17,7 @@ from app.alerts.service import (
     _evaluate_watchlist_new_low,
     _target_stock_ids,
 )
+from app.monitor.service import MonitorService
 from app.models import Holding, MonitorFocus, Stock, WatchlistItem
 from app.models.enums import AlertSeverity, AttentionLevel, Market
 
@@ -157,7 +157,7 @@ def test_refresh_focus_items_keeps_scanned_stocks_without_candidates(tmp_path):
         session.commit()
         session.refresh(stock)
 
-        items = AlertMonitor(session)._refresh_focus_items(
+        items = MonitorService(session)._refresh_focus_items(
             user_id=1,
             run_id=1,
             stocks=[stock],

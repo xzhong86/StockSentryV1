@@ -1,0 +1,439 @@
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+from app.models import Holding, Stock, WatchlistItem
+from app.models.enums import AlertSeverity
+
+
+# 内置监控规则入口：
+# - DEFAULT_MONITOR_SETTINGS: 可调参数、规则开关、规则作用范围
+# - _evaluate_*: 每条规则的触发条件、提示文案、分数计算
+# - _focus_score/_focus_severity: 多条规则命中后的关注分与严重级别聚合
+MONITOR_HOLDING_COST_DEVIATION = "holding_cost_deviation"
+MONITOR_CONSECUTIVE_MOVE = "consecutive_move"
+MONITOR_NEW_EXTREME = "new_extreme"
+MONITOR_WATCHLIST_NEW_LOW = "watchlist_new_low"
+
+TARGET_GROUP_HOLDING = "holding"
+TARGET_GROUP_ALL_WATCHLIST = "all_watchlist"
+TARGET_GROUP_HIGH_ATTENTION = "high_attention"
+TARGET_GROUP_MEDIUM_HIGH_ATTENTION = "medium_high_attention"
+
+DEFAULT_MONITOR_SETTINGS: dict[str, Any] = {
+    "cooldown_minutes": 240,
+    "focus_score_threshold": 55,
+    "holding_cost_drop_pct": 8,
+    "holding_cost_rise_pct": 12,
+    "consecutive_days": 3,
+    "holding_extreme_windows": [5, 10, 20],
+    "watchlist_new_low_windows": [21, 63, 126],
+    "history_lookback_days": 190,
+    "ai_summary_enabled": False,
+    "enabled_rules": {
+        MONITOR_HOLDING_COST_DEVIATION: True,
+        MONITOR_CONSECUTIVE_MOVE: True,
+        MONITOR_NEW_EXTREME: True,
+        MONITOR_WATCHLIST_NEW_LOW: True,
+    },
+    "rule_target_groups": {
+        MONITOR_CONSECUTIVE_MOVE: [TARGET_GROUP_HOLDING],
+        MONITOR_NEW_EXTREME: [TARGET_GROUP_HOLDING],
+        MONITOR_WATCHLIST_NEW_LOW: [TARGET_GROUP_ALL_WATCHLIST],
+    },
+}
+
+
+@dataclass
+class AlertQuote:
+    price: float | None = None
+    change_percent: float | None = None
+    source: str = "unavailable"
+    raw: dict[str, Any] | None = None
+
+
+@dataclass
+class KlinePoint:
+    trade_date: date
+    high: float
+    low: float
+    close: float
+    pct_chg: float | None = None
+
+
+@dataclass
+class StockMonitorFeatures:
+    stock: Stock
+    quote: AlertQuote
+    history: list[KlinePoint]
+    current_price: float | None
+    consecutive_up_days: int = 0
+    consecutive_down_days: int = 0
+    new_high_windows: list[int] = field(default_factory=list)
+    new_low_windows: list[int] = field(default_factory=list)
+    source: str = "unavailable"
+    errors: list[dict[str, str]] = field(default_factory=list)
+
+
+@dataclass
+class MonitorCandidate:
+    stock: Stock
+    monitor_type: str
+    fingerprint: str
+    severity: AlertSeverity
+    title: str
+    message: str
+    score: float
+    context: dict[str, Any]
+
+
+def _evaluate_holding(
+    stock: Stock,
+    holding: Holding,
+    features: StockMonitorFeatures,
+    settings: dict[str, Any],
+) -> list[MonitorCandidate]:
+    candidates: list[MonitorCandidate] = []
+    if not _rule_enabled(settings, MONITOR_HOLDING_COST_DEVIATION):
+        return candidates
+
+    current_price = features.current_price
+    if current_price is not None and holding.average_cost > 0:
+        deviation_pct = (current_price - holding.average_cost) / holding.average_cost * 100
+        drop_pct = float(settings["holding_cost_drop_pct"])
+        rise_pct = float(settings["holding_cost_rise_pct"])
+        if deviation_pct <= -drop_pct:
+            candidates.append(
+                _candidate(
+                    stock,
+                    MONITOR_HOLDING_COST_DEVIATION,
+                    f"drop:{drop_pct:g}",
+                    AlertSeverity.CRITICAL if deviation_pct <= -drop_pct * 1.5 else AlertSeverity.WARNING,
+                    f"{stock.name} 持仓跌破成本区间",
+                    f"当前价 {current_price:.2f} 较成本 {holding.average_cost:.2f} 下跌 {abs(deviation_pct):.2f}%",
+                    45 + min(abs(deviation_pct) * 3, 45),
+                    {
+                        "scope": "holding",
+                        "current_price": current_price,
+                        "average_cost": holding.average_cost,
+                        "deviation_pct": deviation_pct,
+                        "threshold_pct": -drop_pct,
+                    },
+                )
+            )
+        if deviation_pct >= rise_pct:
+            candidates.append(
+                _candidate(
+                    stock,
+                    MONITOR_HOLDING_COST_DEVIATION,
+                    f"rise:{rise_pct:g}",
+                    AlertSeverity.WATCH if deviation_pct < rise_pct * 1.5 else AlertSeverity.WARNING,
+                    f"{stock.name} 持仓盈利扩大",
+                    f"当前价 {current_price:.2f} 较成本 {holding.average_cost:.2f} 上涨 {deviation_pct:.2f}%",
+                    35 + min(deviation_pct * 2, 45),
+                    {
+                        "scope": "holding",
+                        "current_price": current_price,
+                        "average_cost": holding.average_cost,
+                        "deviation_pct": deviation_pct,
+                        "threshold_pct": rise_pct,
+                    },
+                )
+            )
+
+    return candidates
+
+
+def _evaluate_consecutive_move(
+    stock: Stock,
+    item: WatchlistItem | None,
+    features: StockMonitorFeatures,
+    settings: dict[str, Any],
+    is_holding: bool,
+) -> list[MonitorCandidate]:
+    candidates: list[MonitorCandidate] = []
+    if not _rule_enabled(settings, MONITOR_CONSECUTIVE_MOVE):
+        return candidates
+    consecutive_days = int(settings["consecutive_days"])
+    scope = _scope_name(item, is_holding)
+    if features.consecutive_down_days >= consecutive_days:
+        candidates.append(
+            _candidate(
+                stock,
+                MONITOR_CONSECUTIVE_MOVE,
+                f"down:{consecutive_days}d",
+                AlertSeverity.WARNING,
+                f"{stock.name} 连续下跌",
+                f"已连续下跌 {features.consecutive_down_days} 个交易日",
+                35 + min(features.consecutive_down_days * 8, 45),
+                {"scope": scope, "direction": "down", "days": features.consecutive_down_days},
+            )
+        )
+    if features.consecutive_up_days >= consecutive_days:
+        candidates.append(
+            _candidate(
+                stock,
+                MONITOR_CONSECUTIVE_MOVE,
+                f"up:{consecutive_days}d",
+                AlertSeverity.WATCH,
+                f"{stock.name} 连续上涨",
+                f"已连续上涨 {features.consecutive_up_days} 个交易日",
+                25 + min(features.consecutive_up_days * 7, 40),
+                {"scope": scope, "direction": "up", "days": features.consecutive_up_days},
+            )
+        )
+    return candidates
+
+
+def _evaluate_new_extreme(
+    stock: Stock,
+    item: WatchlistItem | None,
+    features: StockMonitorFeatures,
+    settings: dict[str, Any],
+    is_holding: bool,
+) -> list[MonitorCandidate]:
+    candidates: list[MonitorCandidate] = []
+    if not _rule_enabled(settings, MONITOR_NEW_EXTREME):
+        return candidates
+    scope = _scope_name(item, is_holding)
+    configured_windows = _int_list(settings["holding_extreme_windows"])
+    for window in _dominant_extreme_windows(features.new_high_windows, configured_windows):
+        candidates.append(_extreme_candidate(stock, scope, "high", window, AlertSeverity.WATCH))
+    for window in _dominant_extreme_windows(features.new_low_windows, configured_windows):
+        candidates.append(_extreme_candidate(stock, scope, "low", window, AlertSeverity.WARNING))
+    return candidates
+
+
+def _evaluate_watchlist_new_low(
+    stock: Stock,
+    item: WatchlistItem | None,
+    features: StockMonitorFeatures,
+    settings: dict[str, Any],
+    is_holding: bool,
+) -> list[MonitorCandidate]:
+    candidates: list[MonitorCandidate] = []
+    if not _rule_enabled(settings, MONITOR_WATCHLIST_NEW_LOW):
+        return candidates
+    attention_level = item.attention_level.value if item is not None else None
+    attention_bonus = {"high": 12, "medium": 5, "low": 0}.get(attention_level or "", 0)
+    scope = "holding" if is_holding else "watchlist"
+    scope_label = "持仓" if is_holding else "关注池"
+    for window in _dominant_extreme_windows(
+        features.new_low_windows,
+        _int_list(settings["watchlist_new_low_windows"]),
+    ):
+        months = max(round(window / 21), 1)
+        severity = AlertSeverity.WARNING if months >= 3 else AlertSeverity.WATCH
+        candidates.append(
+            _candidate(
+                stock,
+                MONITOR_WATCHLIST_NEW_LOW,
+                f"{window}d",
+                severity,
+                f"{stock.name} 创近 {months} 个月新低",
+                f"{scope_label}股票出现近 {months} 个月新低，需要复核关注逻辑",
+                30 + min(months * 12, 45) + attention_bonus,
+                {
+                    "scope": scope,
+                    "window_days": window,
+                    "window_months": months,
+                    "attention_level": attention_level,
+                    "is_holding": is_holding,
+                },
+            )
+        )
+    return candidates
+
+
+def _build_features(
+    stock: Stock,
+    quote: AlertQuote,
+    history: list[KlinePoint],
+    source: str,
+    errors: list[dict[str, str]],
+) -> StockMonitorFeatures:
+    current_price = quote.price if quote.price is not None else (history[-1].close if history else None)
+    return StockMonitorFeatures(
+        stock=stock,
+        quote=quote,
+        history=history,
+        current_price=current_price,
+        consecutive_up_days=_consecutive_days(history, "up"),
+        consecutive_down_days=_consecutive_days(history, "down"),
+        new_high_windows=_new_extreme_windows(history, "high"),
+        new_low_windows=_new_extreme_windows(history, "low"),
+        source=source,
+        errors=errors,
+    )
+
+
+def _target_stock_ids(
+    settings: dict[str, Any],
+    monitor_type: str,
+    holdings: list[Holding],
+    watch_items: list[WatchlistItem],
+) -> set[int]:
+    groups = _target_groups(settings, monitor_type)
+    holding_ids = {holding.stock_id for holding in holdings}
+    watchlist_ids = {item.stock_id for item in watch_items}
+    high_ids = {
+        item.stock_id
+        for item in watch_items
+        if item.attention_level.value == "high"
+    }
+    medium_high_ids = {
+        item.stock_id
+        for item in watch_items
+        if item.attention_level.value in {"medium", "high"}
+    }
+    selected: set[int] = set()
+    if TARGET_GROUP_HOLDING in groups:
+        selected.update(holding_ids)
+    if TARGET_GROUP_ALL_WATCHLIST in groups:
+        selected.update(watchlist_ids)
+    if TARGET_GROUP_HIGH_ATTENTION in groups:
+        selected.update(high_ids)
+    if TARGET_GROUP_MEDIUM_HIGH_ATTENTION in groups:
+        selected.update(medium_high_ids)
+    return selected
+
+
+def _focus_score(candidates: list[MonitorCandidate]) -> float:
+    max_score = max(candidate.score for candidate in candidates)
+    event_count_bonus = min(len(candidates) * 8, 30)
+    critical_bonus = 12 if any(candidate.severity == AlertSeverity.CRITICAL for candidate in candidates) else 0
+    warning_bonus = 6 if any(candidate.severity == AlertSeverity.WARNING for candidate in candidates) else 0
+    return round(min(max_score + event_count_bonus + critical_bonus + warning_bonus, 100), 2)
+
+
+def _focus_severity(score: float, candidates: list[MonitorCandidate]) -> AlertSeverity:
+    if score >= 85 or any(candidate.severity == AlertSeverity.CRITICAL for candidate in candidates):
+        return AlertSeverity.CRITICAL
+    if score >= 65 or any(candidate.severity == AlertSeverity.WARNING for candidate in candidates):
+        return AlertSeverity.WARNING
+    return AlertSeverity.WATCH
+
+
+def _rule_enabled(settings: dict[str, Any], monitor_type: str) -> bool:
+    enabled_rules = settings.get("enabled_rules")
+    if not isinstance(enabled_rules, dict):
+        return True
+    return bool(enabled_rules.get(monitor_type, True))
+
+
+def _target_groups(settings: dict[str, Any], monitor_type: str) -> list[str]:
+    target_groups = settings.get("rule_target_groups")
+    if not isinstance(target_groups, dict):
+        return list(DEFAULT_MONITOR_SETTINGS["rule_target_groups"].get(monitor_type, []))
+    groups = target_groups.get(monitor_type)
+    if not isinstance(groups, list):
+        return list(DEFAULT_MONITOR_SETTINGS["rule_target_groups"].get(monitor_type, []))
+    return [str(group) for group in groups]
+
+
+def _consecutive_days(history: list[KlinePoint], direction: str) -> int:
+    if len(history) < 2:
+        return 0
+    count = 0
+    for index in range(len(history) - 1, 0, -1):
+        current = history[index].close
+        previous = history[index - 1].close
+        if direction == "up" and current > previous:
+            count += 1
+            continue
+        if direction == "down" and current < previous:
+            count += 1
+            continue
+        break
+    return count
+
+
+def _new_extreme_windows(history: list[KlinePoint], direction: str) -> list[int]:
+    if not history:
+        return []
+    matched: list[int] = []
+    latest = history[-1]
+    for window in (5, 10, 20, 21, 63, 126):
+        points = history[-window:]
+        if len(points) < min(window, 3):
+            continue
+        if direction == "high" and latest.high >= max(point.high for point in points):
+            matched.append(window)
+        if direction == "low" and latest.low <= min(point.low for point in points):
+            matched.append(window)
+    return matched
+
+
+def _dominant_extreme_windows(matched_windows: list[int], configured_windows: list[int]) -> list[int]:
+    matched_configured_windows = sorted({window for window in configured_windows if window in matched_windows})
+    if not matched_configured_windows:
+        return []
+    return [matched_configured_windows[-1]]
+
+
+def _scope_name(item: WatchlistItem | None, is_holding: bool) -> str:
+    if is_holding:
+        return "holding"
+    if item is not None:
+        return "watchlist"
+    return "stock"
+
+
+def _candidate(
+    stock: Stock,
+    monitor_type: str,
+    condition_key: str,
+    severity: AlertSeverity,
+    title: str,
+    message: str,
+    score: float,
+    context: dict[str, Any],
+) -> MonitorCandidate:
+    return MonitorCandidate(
+        stock=stock,
+        monitor_type=monitor_type,
+        fingerprint=f"{stock.id}:{monitor_type}:{condition_key}",
+        severity=severity,
+        title=title,
+        message=message,
+        score=round(score, 2),
+        context={"monitor_type": monitor_type, **context},
+    )
+
+
+def _extreme_candidate(stock: Stock, scope: str, direction: str, window: int, severity: AlertSeverity) -> MonitorCandidate:
+    label = _window_label(window)
+    title = f"{stock.name} 创近 {label}新{'高' if direction == 'high' else '低'}"
+    message = f"{'持仓' if scope == 'holding' else '关注池'}股票出现近 {label}新{'高' if direction == 'high' else '低'}"
+    score = 28 + min(window / 2, 45)
+    if direction == "low":
+        score += 8
+    return _candidate(
+        stock,
+        MONITOR_NEW_EXTREME,
+        f"{scope}:{direction}:{window}d",
+        severity,
+        title,
+        message,
+        score,
+        {"scope": scope, "direction": direction, "window_days": window, "window_label": label},
+    )
+
+
+def _window_label(window: int) -> str:
+    if window in {5, 10, 20}:
+        return {5: "一周", 10: "两周", 20: "四周"}[window]
+    months = max(round(window / 21), 1)
+    return f"{months} 个月"
+
+
+def _int_list(value: Any) -> list[int]:
+    if not isinstance(value, list):
+        return []
+    result: list[int] = []
+    for item in value:
+        try:
+            result.append(int(item))
+        except (TypeError, ValueError):
+            continue
+    return result

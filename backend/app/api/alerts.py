@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
-from app.alerts.service import AlertMonitor, DEFAULT_MONITOR_SETTINGS
 from app.api.deps import get_current_user
 from app.core.database import get_session
 from app.models import AlertEvent, MonitorFocus, MonitorRun, MonitorSetting, Stock, User
 from app.models.base import utc_now
+from app.monitor.service import MonitorService
+from app.monitor.rules import DEFAULT_MONITOR_SETTINGS
 from app.schemas.alerts import (
     AlertEventRead,
     AlertScanResponse,
@@ -114,7 +115,7 @@ async def scan_alerts(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    result = await AlertMonitor(session).scan_user(current_user.id, send_notifications=send_notifications)
+    result = await MonitorService(session).scan_user(current_user.id, send_notifications=send_notifications)
     return AlertScanResponse(
         run=_build_run_read(result.run),
         created_events=_build_event_reads(session, current_user.id, result.created_events),

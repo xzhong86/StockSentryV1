@@ -3,9 +3,9 @@ from apscheduler.triggers.combining import OrTrigger
 from apscheduler.triggers.cron import CronTrigger
 from sqlmodel import Session, select
 
-from app.alerts.service import AlertMonitor
 from app.core.database import engine
 from app.models import User
+from app.monitor.service import MonitorService
 from app.providers.manager import provider_manager
 
 
@@ -41,7 +41,7 @@ async def scan_alerts_for_active_users() -> None:
         users = session.exec(select(User).where(User.is_active == True)).all()  # noqa: E712
         for user in users:
             if user.id is not None:
-                await AlertMonitor(session).scan_user(user.id, send_notifications=True)
+                await MonitorService(session).scan_user(user.id, send_notifications=True)
 
 
 def _should_scan_now() -> bool:
