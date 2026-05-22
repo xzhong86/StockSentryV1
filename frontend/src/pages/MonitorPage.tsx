@@ -393,7 +393,7 @@ function MonitorRulesDialog({ setting, onClose, onSaved }: MonitorRulesDialogPro
             {builtinRules.map((rule) => (
               <article className="monitor-rule-card" key={rule.key}>
                 <div>
-                  <strong>{rule.name}</strong>
+                  <strong>{rule.name}</strong><br/>
                   <span>{rule.scope}</span>
                 </div>
                 <p>{rule.description}</p>
