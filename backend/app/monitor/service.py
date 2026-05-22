@@ -25,6 +25,7 @@ from app.monitor.rules import (
     _evaluate_near_52_week_extreme,
     _evaluate_new_extreme,
     _focus_score,
+    _focus_score_breakdown,
     _focus_severity,
     _history_lookback_days,
     _multi_month_new_low_months,
@@ -150,7 +151,7 @@ class MonitorService:
             if send_notifications:
                 await self._send_bark_notifications(created_events)
 
-        focus_items = self._refresh_focus_items(user_id, run.id, stocks, candidates, settings)
+        focus_items = self._refresh_focus_items(user_id, run.id, stocks, candidates, settings, holdings, watch_items)
         focus_count = sum(1 for item in focus_items if item.raw_context.get("is_focus") is True)
 
         run.status = "completed"
@@ -192,8 +193,12 @@ class MonitorService:
         stocks: list[Stock],
         candidates: list[MonitorCandidate],
         settings: dict[str, Any],
+        holdings: list[Holding] | None = None,
+        watch_items: list[WatchlistItem] | None = None,
     ) -> list[MonitorFocus]:
         threshold = float(settings["focus_score_threshold"])
+        holding_stock_ids = {holding.stock_id for holding in holdings or []}
+        watch_item_by_stock_id = {item.stock_id: item for item in watch_items or []}
         grouped: dict[int, list[MonitorCandidate]] = {
             stock.id: []
             for stock in stocks
@@ -206,7 +211,9 @@ class MonitorService:
         self.session.exec(delete(MonitorFocus).where(MonitorFocus.user_id == user_id))
         focus_items: list[MonitorFocus] = []
         for stock_id, stock_candidates in grouped.items():
-            score = _focus_score(stock_candidates) if stock_candidates else 0
+            multiplier_context = _focus_multiplier_context(settings, stock_id, holding_stock_ids, watch_item_by_stock_id)
+            score_breakdown = _focus_score_breakdown(stock_candidates, multiplier_context["multiplier"])
+            score = _focus_score(stock_candidates, multiplier_context["multiplier"]) if stock_candidates else 0
             is_focus = score >= threshold
             focus = MonitorFocus(
                 user_id=user_id,
@@ -223,12 +230,15 @@ class MonitorService:
                     "focus_score_threshold": threshold,
                     "monitor_types": sorted({candidate.monitor_type for candidate in stock_candidates}),
                     "max_event_score": max((candidate.score for candidate in stock_candidates), default=0),
+                    "score_breakdown": score_breakdown,
+                    "score_multiplier": multiplier_context,
                     "events": [
                         {
                             "monitor_type": candidate.monitor_type,
                             "fingerprint": candidate.fingerprint,
                             "score": candidate.score,
                             "message": candidate.message,
+                            "score_breakdown": candidate.context.get("score_breakdown"),
                         }
                         for candidate in stock_candidates[:8]
                     ],
@@ -361,12 +371,39 @@ def _merge_settings(setting: MonitorSetting) -> dict[str, Any]:
         **DEFAULT_MONITOR_SETTINGS["rule_target_groups"],
         **(settings.get("rule_target_groups") if isinstance(settings.get("rule_target_groups"), dict) else {}),
     }
+    settings["focus_score_multipliers"] = {
+        **DEFAULT_MONITOR_SETTINGS["focus_score_multipliers"],
+        **(settings.get("focus_score_multipliers") if isinstance(settings.get("focus_score_multipliers"), dict) else {}),
+    }
     settings["multi_month_new_low_windows"] = _multi_month_new_low_months(settings.get("multi_month_new_low_windows"))
     settings["near_52_week_extreme_thresholds"] = _near_52_week_thresholds(
         settings.get("near_52_week_extreme_thresholds")
     )
     settings["history_lookback_days"] = _history_lookback_days(settings.get("history_lookback_days"))
     return settings
+
+
+def _focus_multiplier_context(
+    settings: dict[str, Any],
+    stock_id: int,
+    holding_stock_ids: set[int],
+    watch_item_by_stock_id: dict[int, WatchlistItem],
+) -> dict[str, Any]:
+    multipliers = settings.get("focus_score_multipliers")
+    if not isinstance(multipliers, dict):
+        multipliers = DEFAULT_MONITOR_SETTINGS["focus_score_multipliers"]
+    if stock_id in holding_stock_ids:
+        key = "holding"
+        label = "持仓股票"
+    else:
+        item = watch_item_by_stock_id.get(stock_id)
+        key = item.attention_level.value if item is not None else "medium"
+        label = {"high": "高关注", "medium": "中关注", "low": "低关注"}.get(key, "中关注")
+    try:
+        multiplier = float(multipliers.get(key, DEFAULT_MONITOR_SETTINGS["focus_score_multipliers"].get(key, 1)))
+    except (TypeError, ValueError):
+        multiplier = float(DEFAULT_MONITOR_SETTINGS["focus_score_multipliers"].get(key, 1))
+    return {"key": key, "label": label, "multiplier": multiplier}
 
 
 def _join_sources(*sources: str | None) -> str:

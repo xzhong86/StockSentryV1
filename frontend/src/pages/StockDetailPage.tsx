@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FilePenLine } from "lucide-react";
 import {
   Bar,
@@ -23,6 +23,7 @@ import {
 } from "../services/api";
 
 type StockDetailPageProps = {
+  basicInfoScrollRequest?: number;
   selectedStockId?: number | null;
 };
 
@@ -235,7 +236,7 @@ function KlineChart({
   );
 }
 
-export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
+export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }: StockDetailPageProps) {
   const [stocks, setStocks] = useState<Stock[]>([]);
   const [activeStockId, setActiveStockId] = useState<number | null>(selectedStockId ?? null);
   const [isPickerExpanded, setIsPickerExpanded] = useState(false);
@@ -254,6 +255,7 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
   const [isWeeklyLoading, setIsWeeklyLoading] = useState(false);
   const [isMonthlyLoading, setIsMonthlyLoading] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const basicInfoRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     void listStocks()
@@ -368,6 +370,16 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
     localStorage.setItem(REALTIME_SNAPSHOT_STORAGE_KEY, String(isRealtimeEnabled));
   }, [isRealtimeEnabled]);
 
+  useEffect(() => {
+    if (!basicInfoScrollRequest) {
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      basicInfoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [basicInfoScrollRequest]);
+
   const activeListStock = useMemo(
     () => stocks.find((item) => item.id === activeStockId),
     [stocks, activeStockId]
@@ -425,7 +437,7 @@ export function StockDetailPage({ selectedStockId }: StockDetailPageProps) {
         </section>
 
         <div className="stock-detail-main">
-          <section className="panel">
+          <section className="panel" ref={basicInfoRef}>
             <div className="panel-title">
               <div className="stock-info-title">
                 <h2>基本信息</h2>

@@ -11,6 +11,7 @@ from app.models.enums import AlertSeverity
 # - DEFAULT_MONITOR_SETTINGS: 可调参数、规则开关、规则作用范围
 # - _evaluate_*: 每条规则的触发条件、提示文案、分数计算
 # - _focus_score/_focus_severity: 多条规则命中后的关注分与严重级别聚合
+
 MONITOR_HOLDING_COST_DEVIATION = "holding_cost_deviation"
 MONITOR_CONSECUTIVE_MOVE = "consecutive_move"
 MONITOR_NEW_EXTREME = "new_extreme"
@@ -24,7 +25,7 @@ TARGET_GROUP_MEDIUM_HIGH_ATTENTION = "medium_high_attention"
 
 DEFAULT_MONITOR_SETTINGS: dict[str, Any] = {
     "cooldown_minutes": 240,
-    "focus_score_threshold": 55,
+    "focus_score_threshold": 65,
     "holding_cost_drop_pct": 8,
     "holding_cost_rise_pct": 12,
     "consecutive_days": 3,
@@ -33,6 +34,12 @@ DEFAULT_MONITOR_SETTINGS: dict[str, Any] = {
     "near_52_week_extreme_thresholds": [3, 5, 7],
     "history_lookback_days": 370,
     "ai_summary_enabled": False,
+    "focus_score_multipliers": {
+        TARGET_GROUP_HOLDING: 1.0,
+        "high": 0.9,
+        "medium": 0.7,
+        "low": 0.5,
+    },
     "enabled_rules": {
         MONITOR_HOLDING_COST_DEVIATION: True,
         MONITOR_CONSECUTIVE_MOVE: True,
@@ -45,6 +52,43 @@ DEFAULT_MONITOR_SETTINGS: dict[str, Any] = {
         MONITOR_NEW_EXTREME: [TARGET_GROUP_HOLDING],
         MONITOR_MULTI_MONTH_NEW_LOW: [TARGET_GROUP_ALL_WATCHLIST],
         MONITOR_NEAR_52_WEEK_EXTREME: [TARGET_GROUP_ALL_WATCHLIST],
+    },
+}
+
+MONITOR_SCORE_POLICY: dict[str, Any] = {
+    "event_score_cap": 100,
+    "event_scores": {
+        MONITOR_HOLDING_COST_DEVIATION: {
+            "drop": {"base": 25, "deviation_multiplier": 3, "deviation_cap": 45},
+            "rise": {"base": 15, "deviation_multiplier": 2, "deviation_cap": 35},
+        },
+        MONITOR_CONSECUTIVE_MOVE: {
+            "down": {"base": 25, "day_multiplier": 8, "day_cap": 45},
+            "up": {"base": 15, "day_multiplier": 7, "day_cap": 40},
+        },
+        MONITOR_NEW_EXTREME: {
+            "base": 28,
+            "window_divisor": 2,
+            "window_cap": 45,
+            "low_bonus": 8,
+        },
+        MONITOR_MULTI_MONTH_NEW_LOW: {
+            "base": 20,
+            "month_multiplier": 10,
+            "month_cap": 60,
+            "attention_bonus": {"high": 12, "medium": 5, "low": 0},
+        },
+        MONITOR_NEAR_52_WEEK_EXTREME: {
+            "high": {"base": 20, "tier_anchor": 7, "tier_multiplier": 5, "warning_bonus": 8},
+            "low": {"base": 28, "tier_anchor": 7, "tier_multiplier": 6, "critical_bonus": 12, "warning_bonus": 6},
+        },
+    },
+    "focus_score": {
+        "event_count_bonus_per_event": 8,
+        "event_count_bonus_cap": 30,
+        "critical_bonus": 12,
+        "warning_bonus": 6,
+        "score_cap": 100,
     },
 }
 
@@ -119,7 +163,7 @@ def _evaluate_holding(
                     AlertSeverity.CRITICAL if deviation_pct <= -drop_pct * 1.5 else AlertSeverity.WARNING,
                     f"{stock.name} 持仓跌破成本区间",
                     f"当前价 {current_price:.2f} 较成本 {holding.average_cost:.2f} 下跌 {abs(deviation_pct):.2f}%",
-                    45 + min(abs(deviation_pct) * 3, 45),
+                    _score_holding_cost_deviation("drop", deviation_pct),
                     {
                         "scope": "holding",
                         "current_price": current_price,
@@ -138,7 +182,7 @@ def _evaluate_holding(
                     AlertSeverity.WATCH if deviation_pct < rise_pct * 1.5 else AlertSeverity.WARNING,
                     f"{stock.name} 持仓盈利扩大",
                     f"当前价 {current_price:.2f} 较成本 {holding.average_cost:.2f} 上涨 {deviation_pct:.2f}%",
-                    35 + min(deviation_pct * 2, 45),
+                    _score_holding_cost_deviation("rise", deviation_pct),
                     {
                         "scope": "holding",
                         "current_price": current_price,
@@ -173,7 +217,7 @@ def _evaluate_consecutive_move(
                 AlertSeverity.WARNING,
                 f"{stock.name} 连续下跌",
                 f"已连续下跌 {features.consecutive_down_days} 个交易日",
-                35 + min(features.consecutive_down_days * 8, 45),
+                _score_consecutive_move("down", features.consecutive_down_days),
                 {"scope": scope, "direction": "down", "days": features.consecutive_down_days},
             )
         )
@@ -186,7 +230,7 @@ def _evaluate_consecutive_move(
                 AlertSeverity.WATCH,
                 f"{stock.name} 连续上涨",
                 f"已连续上涨 {features.consecutive_up_days} 个交易日",
-                25 + min(features.consecutive_up_days * 7, 40),
+                _score_consecutive_move("up", features.consecutive_up_days),
                 {"scope": scope, "direction": "up", "days": features.consecutive_up_days},
             )
         )
@@ -223,7 +267,6 @@ def _evaluate_multi_month_new_low(
     if not _rule_enabled(settings, MONITOR_MULTI_MONTH_NEW_LOW):
         return candidates
     attention_level = item.attention_level.value if item is not None else None
-    attention_bonus = {"high": 12, "medium": 5, "low": 0}.get(attention_level or "", 0)
     scope = "holding" if is_holding else "watchlist"
     scope_label = "持仓" if is_holding else "关注池"
     for window in _dominant_extreme_windows(
@@ -239,7 +282,7 @@ def _evaluate_multi_month_new_low(
                 severity,
                 f"{stock.name} 创近 {window} 个月新低",
                 f"{scope_label}股票出现近 {window} 个月新低，需要复核关注逻辑",
-                30 + min(window * 12, 45) + attention_bonus,
+                _score_multi_month_new_low(window, attention_level),
                 {
                     "scope": scope,
                     "window_months": window,
@@ -283,7 +326,7 @@ def _evaluate_near_52_week_extreme(
                 severity,
                 f"{stock.name} 接近 52 周高位",
                 f"{scope_label}股票当前价 {current_price:.2f} 距 52 周高位 {high:.2f} 约 {max(distance_pct, 0):.2f}%",
-                34 + (7 - high_tier) * 5 + (8 if severity == AlertSeverity.WARNING else 0),
+                _score_near_52_week_extreme("high", high_tier, severity),
                 {
                     "scope": scope,
                     "direction": "high",
@@ -307,7 +350,7 @@ def _evaluate_near_52_week_extreme(
                 severity,
                 f"{stock.name} 接近 52 周低位",
                 f"{scope_label}股票当前价 {current_price:.2f} 距 52 周低位 {low:.2f} 约 {max(distance_pct, 0):.2f}%",
-                42 + (7 - low_tier) * 6 + (12 if severity == AlertSeverity.CRITICAL else 6 if severity == AlertSeverity.WARNING else 0),
+                _score_near_52_week_extreme("low", low_tier, severity),
                 {
                     "scope": scope,
                     "direction": "low",
@@ -377,12 +420,38 @@ def _target_stock_ids(
     return selected
 
 
-def _focus_score(candidates: list[MonitorCandidate]) -> float:
-    max_score = max(candidate.score for candidate in candidates)
-    event_count_bonus = min(len(candidates) * 8, 30)
-    critical_bonus = 12 if any(candidate.severity == AlertSeverity.CRITICAL for candidate in candidates) else 0
-    warning_bonus = 6 if any(candidate.severity == AlertSeverity.WARNING for candidate in candidates) else 0
-    return round(min(max_score + event_count_bonus + critical_bonus + warning_bonus, 100), 2)
+def _focus_score(candidates: list[MonitorCandidate], multiplier: float = 1.0) -> float:
+    return _focus_score_breakdown(candidates, multiplier)["total"]
+
+
+def _focus_score_breakdown(candidates: list[MonitorCandidate], multiplier: float = 1.0) -> dict[str, Any]:
+    policy = MONITOR_SCORE_POLICY["focus_score"]
+    max_score = max((candidate.score for candidate in candidates), default=0)
+    event_count_bonus = min(
+        len(candidates) * float(policy["event_count_bonus_per_event"]),
+        float(policy["event_count_bonus_cap"]),
+    )
+    critical_bonus = float(policy["critical_bonus"]) if any(
+        candidate.severity == AlertSeverity.CRITICAL for candidate in candidates
+    ) else 0
+    warning_bonus = float(policy["warning_bonus"]) if any(
+        candidate.severity == AlertSeverity.WARNING for candidate in candidates
+    ) else 0
+    raw_score = max_score + event_count_bonus + critical_bonus + warning_bonus
+    adjusted_score = raw_score * multiplier
+    total = round(min(adjusted_score, float(policy["score_cap"])), 2)
+    return {
+        "max_event_score": round(max_score, 2),
+        "event_count": len(candidates),
+        "event_count_bonus": round(event_count_bonus, 2),
+        "critical_bonus": round(critical_bonus, 2),
+        "warning_bonus": round(warning_bonus, 2),
+        "raw_score": round(raw_score, 2),
+        "attention_multiplier": round(multiplier, 4),
+        "adjusted_score": round(adjusted_score, 2),
+        "cap": policy["score_cap"],
+        "total": total,
+    }
 
 
 def _focus_severity(score: float, candidates: list[MonitorCandidate]) -> AlertSeverity:
@@ -482,9 +551,10 @@ def _candidate(
     severity: AlertSeverity,
     title: str,
     message: str,
-    score: float,
+    score: float | dict[str, Any],
     context: dict[str, Any],
 ) -> MonitorCandidate:
+    score_breakdown = _coerce_score_breakdown(score)
     return MonitorCandidate(
         stock=stock,
         monitor_type=monitor_type,
@@ -492,8 +562,8 @@ def _candidate(
         severity=severity,
         title=title,
         message=message,
-        score=round(score, 2),
-        context={"monitor_type": monitor_type, **context},
+        score=score_breakdown["total"],
+        context={"monitor_type": monitor_type, **context, "score_breakdown": score_breakdown},
     )
 
 
@@ -501,9 +571,6 @@ def _extreme_candidate(stock: Stock, scope: str, direction: str, window: int, se
     label = _window_label(window)
     title = f"{stock.name} 创近 {label}新{'高' if direction == 'high' else '低'}"
     message = f"{'持仓' if scope == 'holding' else '关注池'}股票出现近 {label}新{'高' if direction == 'high' else '低'}"
-    score = 28 + min(window / 2, 45)
-    if direction == "low":
-        score += 8
     return _candidate(
         stock,
         MONITOR_NEW_EXTREME,
@@ -511,9 +578,150 @@ def _extreme_candidate(stock: Stock, scope: str, direction: str, window: int, se
         severity,
         title,
         message,
-        score,
+        _score_new_extreme(direction, window),
         {"scope": scope, "direction": direction, "window_days": window, "window_label": label},
     )
+
+
+def _score_holding_cost_deviation(direction: str, deviation_pct: float) -> dict[str, Any]:
+    policy = MONITOR_SCORE_POLICY["event_scores"][MONITOR_HOLDING_COST_DEVIATION][direction]
+    deviation_score = min(abs(deviation_pct) * float(policy["deviation_multiplier"]), float(policy["deviation_cap"]))
+    return _event_score_breakdown(
+        MONITOR_HOLDING_COST_DEVIATION,
+        direction,
+        float(policy["base"]),
+        [
+            {
+                "key": "deviation_score",
+                "label": "成本偏离幅度加分",
+                "value": deviation_score,
+                "formula": f"min(abs(deviation_pct) * {policy['deviation_multiplier']}, {policy['deviation_cap']})",
+            }
+        ],
+    )
+
+
+def _score_consecutive_move(direction: str, days: int) -> dict[str, Any]:
+    policy = MONITOR_SCORE_POLICY["event_scores"][MONITOR_CONSECUTIVE_MOVE][direction]
+    day_score = min(days * float(policy["day_multiplier"]), float(policy["day_cap"]))
+    return _event_score_breakdown(
+        MONITOR_CONSECUTIVE_MOVE,
+        direction,
+        float(policy["base"]),
+        [
+            {
+                "key": "day_score",
+                "label": "连续交易日加分",
+                "value": day_score,
+                "formula": f"min(days * {policy['day_multiplier']}, {policy['day_cap']})",
+            }
+        ],
+    )
+
+
+def _score_new_extreme(direction: str, window: int) -> dict[str, Any]:
+    policy = MONITOR_SCORE_POLICY["event_scores"][MONITOR_NEW_EXTREME]
+    window_score = min(window / float(policy["window_divisor"]), float(policy["window_cap"]))
+    low_bonus = float(policy["low_bonus"]) if direction == "low" else 0
+    return _event_score_breakdown(
+        MONITOR_NEW_EXTREME,
+        direction,
+        float(policy["base"]),
+        [
+            {
+                "key": "window_score",
+                "label": "窗口跨度加分",
+                "value": window_score,
+                "formula": f"min(window / {policy['window_divisor']}, {policy['window_cap']})",
+            },
+            {"key": "low_bonus", "label": "新低风险加分", "value": low_bonus},
+        ],
+    )
+
+
+def _score_multi_month_new_low(window: int, attention_level: str | None) -> dict[str, Any]:
+    policy = MONITOR_SCORE_POLICY["event_scores"][MONITOR_MULTI_MONTH_NEW_LOW]
+    month_score = min(window * float(policy["month_multiplier"]), float(policy["month_cap"]))
+    attention_bonus = float(policy["attention_bonus"].get(attention_level or "", 0))
+    return _event_score_breakdown(
+        MONITOR_MULTI_MONTH_NEW_LOW,
+        "low",
+        float(policy["base"]),
+        [
+            {
+                "key": "month_score",
+                "label": "月份跨度加分",
+                "value": month_score,
+                "formula": f"min(months * {policy['month_multiplier']}, {policy['month_cap']})",
+            },
+            {
+                "key": "attention_bonus",
+                "label": "关注级别加分",
+                "value": attention_bonus,
+                "attention_level": attention_level,
+            },
+        ],
+    )
+
+
+def _score_near_52_week_extreme(direction: str, tier: float, severity: AlertSeverity) -> dict[str, Any]:
+    policy = MONITOR_SCORE_POLICY["event_scores"][MONITOR_NEAR_52_WEEK_EXTREME][direction]
+    tier_score = (float(policy["tier_anchor"]) - tier) * float(policy["tier_multiplier"])
+    severity_bonus = 0
+    if severity == AlertSeverity.CRITICAL:
+        severity_bonus = float(policy.get("critical_bonus", 0))
+    elif severity == AlertSeverity.WARNING:
+        severity_bonus = float(policy.get("warning_bonus", 0))
+    return _event_score_breakdown(
+        MONITOR_NEAR_52_WEEK_EXTREME,
+        direction,
+        float(policy["base"]),
+        [
+            {
+                "key": "tier_score",
+                "label": "接近档位加分",
+                "value": tier_score,
+                "formula": f"({policy['tier_anchor']} - threshold_pct) * {policy['tier_multiplier']}",
+            },
+            {"key": "severity_bonus", "label": "严重度加分", "value": severity_bonus, "severity": severity.value},
+        ],
+    )
+
+
+def _event_score_breakdown(
+    monitor_type: str,
+    condition: str,
+    base: float,
+    components: list[dict[str, Any]],
+) -> dict[str, Any]:
+    subtotal = base + sum(float(component.get("value", 0)) for component in components)
+    cap = float(MONITOR_SCORE_POLICY["event_score_cap"])
+    return {
+        "monitor_type": monitor_type,
+        "condition": condition,
+        "base": round(base, 2),
+        "components": [
+            {**component, "value": round(float(component.get("value", 0)), 2)}
+            for component in components
+            if float(component.get("value", 0)) != 0
+        ],
+        "raw_score": round(subtotal, 2),
+        "cap": cap,
+        "total": round(min(subtotal, cap), 2),
+    }
+
+
+def _coerce_score_breakdown(score: float | dict[str, Any]) -> dict[str, Any]:
+    if isinstance(score, dict):
+        return score
+    rounded_score = round(float(score), 2)
+    return {
+        "base": rounded_score,
+        "components": [],
+        "raw_score": rounded_score,
+        "cap": MONITOR_SCORE_POLICY["event_score_cap"],
+        "total": rounded_score,
+    }
 
 
 def _window_label(window: int) -> str:

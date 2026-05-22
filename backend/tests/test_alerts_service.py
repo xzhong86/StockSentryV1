@@ -10,6 +10,7 @@ from app.monitor.rules import (
     MONITOR_MULTI_MONTH_NEW_LOW,
     MONITOR_NEAR_52_WEEK_EXTREME,
     MONITOR_NEW_EXTREME,
+    MonitorCandidate,
     StockMonitorFeatures,
     _build_features,
     _evaluate_consecutive_move,
@@ -35,6 +36,8 @@ def test_holding_cost_drop_creates_fingerprint_candidate():
     assert candidates[0].monitor_type == MONITOR_HOLDING_COST_DEVIATION
     assert candidates[0].severity == AlertSeverity.WARNING
     assert candidates[0].fingerprint == "1:holding_cost_deviation:drop:8"
+    assert candidates[0].context["score_breakdown"]["total"] == candidates[0].score
+    assert candidates[0].context["score_breakdown"]["components"][0]["key"] == "deviation_score"
 
 
 def test_disabled_builtin_rule_does_not_create_candidate():
@@ -257,6 +260,59 @@ def test_refresh_focus_items_keeps_scanned_stocks_without_candidates(tmp_path):
     assert items[0].reasons == ["未触发监控规则"]
 
 
+def test_refresh_focus_items_applies_holding_score_multiplier(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'monitor.sqlite3'}")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        stock = Stock(user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
+        session.add(stock)
+        session.commit()
+        session.refresh(stock)
+        holding = Holding(user_id=1, stock_id=stock.id, quantity=100, average_cost=8)
+
+        items = MonitorService(session)._refresh_focus_items(
+            user_id=1,
+            run_id=1,
+            stocks=[stock],
+            candidates=[_candidate_for_stock(stock, score=50)],
+            settings={"focus_score_threshold": 55, "focus_score_multipliers": {"holding": 1.0}},
+            holdings=[holding],
+            watch_items=[],
+        )
+
+    assert items[0].score == 58
+    assert items[0].raw_context["score_multiplier"]["key"] == "holding"
+    assert items[0].raw_context["score_breakdown"]["raw_score"] == 58
+    assert items[0].raw_context["score_breakdown"]["attention_multiplier"] == 1.0
+
+
+def test_refresh_focus_items_applies_attention_level_score_multiplier(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'monitor.sqlite3'}")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        stock = Stock(user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
+        session.add(stock)
+        session.commit()
+        session.refresh(stock)
+        item = WatchlistItem(user_id=1, stock_id=stock.id, attention_level=AttentionLevel.HIGH)
+
+        items = MonitorService(session)._refresh_focus_items(
+            user_id=1,
+            run_id=1,
+            stocks=[stock],
+            candidates=[_candidate_for_stock(stock, score=50)],
+            settings={"focus_score_threshold": 55, "focus_score_multipliers": {"high": 0.9}},
+            holdings=[],
+            watch_items=[item],
+        )
+
+    assert items[0].score == 52.2
+    assert items[0].raw_context["is_focus"] is False
+    assert items[0].raw_context["score_multiplier"]["key"] == "high"
+    assert items[0].raw_context["score_breakdown"]["raw_score"] == 58
+    assert items[0].raw_context["score_breakdown"]["adjusted_score"] == 52.2
+
+
 def _history(closes: list[float]) -> list[KlinePoint]:
     return _history_from(date(2026, 1, 1), closes)
 
@@ -271,3 +327,16 @@ def _history_from(start: date, closes: list[float]) -> list[KlinePoint]:
         )
         for index, close in enumerate(closes)
     ]
+
+
+def _candidate_for_stock(stock: Stock, score: float) -> MonitorCandidate:
+    return MonitorCandidate(
+        stock=stock,
+        monitor_type=MONITOR_CONSECUTIVE_MOVE,
+        fingerprint=f"{stock.id}:test",
+        severity=AlertSeverity.WATCH,
+        title="测试触发",
+        message="测试触发",
+        score=score,
+        context={"score_breakdown": {"total": score}},
+    )

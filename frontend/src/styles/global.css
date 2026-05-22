@@ -474,7 +474,17 @@ td span,
   width: min(760px, 100%);
 }
 
+.monitor-score-dialog {
+  width: min(760px, 100%);
+}
+
 .monitor-rules-content {
+  padding: 18px;
+}
+
+.monitor-score-content {
+  display: grid;
+  gap: 14px;
   padding: 18px;
 }
 
@@ -488,6 +498,35 @@ td span,
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
+}
+
+.monitor-threshold-editor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #edf0ea;
+  border-radius: 7px;
+  background: #fbfcf8;
+  padding: 10px;
+}
+
+.monitor-threshold-editor span {
+  flex: 1;
+  color: #6a746a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.monitor-threshold-editor input {
+  width: 74px;
+  min-height: 30px;
+  padding: 0 8px;
+}
+
+.monitor-threshold-editor button {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .monitor-parameter {
@@ -526,11 +565,21 @@ td span,
   padding: 14px;
 }
 
+.monitor-rule-description {
+  display: grid;
+  gap: 6px;
+}
+
 .monitor-rule-card p {
   margin: 0;
   color: #4d584e;
   font-size: 13px;
   line-height: 1.5;
+}
+
+.monitor-rule-card .monitor-rule-score {
+  color: #6a746a;
+  font-size: 12px;
 }
 
 .monitor-rule-params {
@@ -829,6 +878,22 @@ td span,
   display: grid;
   align-content: center;
   gap: 4px;
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.monitor-result-basic:hover,
+.monitor-result-basic:focus-visible {
+  border-color: #9cb6a8;
+  background: #f6faf5;
+}
+
+.monitor-result-basic:focus-visible {
+  outline: 2px solid rgba(36, 92, 69, 0.24);
+  outline-offset: 2px;
 }
 
 .monitor-result-basic div {
@@ -850,6 +915,7 @@ td span,
 
 .monitor-result-basic span,
 .monitor-result-score span,
+.monitor-result-score small,
 .monitor-result-rule span,
 .monitor-result-rule small {
   color: #6a746a;
@@ -862,12 +928,29 @@ td span,
   align-content: center;
   gap: 4px;
   text-align: center;
+  cursor: pointer;
 }
 
 .monitor-result-score strong {
   color: #245c45;
   font-size: 24px;
   line-height: 1;
+}
+
+button.monitor-result-score {
+  width: 100%;
+  font: inherit;
+}
+
+.monitor-result-score:hover,
+.monitor-result-score:focus-visible {
+  border-color: #9cb6a8;
+  background: #f6faf5;
+}
+
+.monitor-result-score:focus-visible {
+  outline: 2px solid rgba(36, 92, 69, 0.24);
+  outline-offset: 2px;
 }
 
 .monitor-result-rules {
@@ -901,6 +984,90 @@ td span,
 }
 
 .monitor-result-rule span {
+  line-height: 1.4;
+}
+
+.monitor-score-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.monitor-score-summary div,
+.monitor-score-section {
+  border: 1px solid #edf0ea;
+  border-radius: 7px;
+  background: #fbfcf8;
+  padding: 12px;
+}
+
+.monitor-score-summary span,
+.monitor-score-breakdown span,
+.monitor-score-components span,
+.monitor-score-event p {
+  color: #6a746a;
+  font-size: 12px;
+}
+
+.monitor-score-summary strong {
+  display: block;
+  margin-top: 4px;
+  color: #26352d;
+  font-size: 16px;
+}
+
+.monitor-score-section {
+  display: grid;
+  gap: 10px;
+}
+
+.monitor-score-section h3 {
+  margin: 0;
+  color: #26352d;
+  font-size: 15px;
+}
+
+.monitor-score-breakdown,
+.monitor-score-components {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+}
+
+.monitor-score-breakdown strong,
+.monitor-score-components strong {
+  color: #26352d;
+  font-size: 13px;
+  text-align: right;
+}
+
+.monitor-score-event-list {
+  display: grid;
+  gap: 10px;
+}
+
+.monitor-score-event {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #edf0ea;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 10px;
+}
+
+.monitor-score-event > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.monitor-score-event strong {
+  color: #26352d;
+  font-size: 13px;
+}
+
+.monitor-score-event p {
+  margin: 0;
   line-height: 1.4;
 }
 
@@ -2041,7 +2208,9 @@ textarea {
   .trade-form,
   .trade-row,
   .monitor-parameter-panel,
+  .monitor-threshold-editor,
   .monitor-score-guide,
+  .monitor-score-summary,
   .monitor-setting-grid,
   .monitor-rule-card,
   .monitor-target-groups,

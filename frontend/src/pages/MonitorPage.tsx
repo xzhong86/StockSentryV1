@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type FormEvent } from "react";
 import { PageHeader } from "../components/PageHeader";
 import {
   AlertScanResult,
@@ -26,7 +26,8 @@ const builtinRules = [
     scope: "持仓",
     holdingRule: true,
     params: ["holding_cost_drop_pct", "holding_cost_rise_pct"],
-    description: "当持仓股票相对平均成本下跌或上涨超过阈值时触发，用于识别需要复核的亏损扩大或盈利扩大。"
+    description: "当持仓股票相对平均成本下跌或上涨超过阈值时触发，用于识别需要复核的亏损扩大或盈利扩大。",
+    score: "下跌分=45+min(跌幅*3,45)；上涨分=35+min(涨幅*2,45)。"
   },
   {
     key: "consecutive_move",
@@ -34,7 +35,8 @@ const builtinRules = [
     scope: "可配置股票组",
     holdingRule: false,
     params: ["consecutive_days"],
-    description: "当目标股票组中的股票连续上涨或下跌达到设定交易日数量时触发，用于识别短期趋势延续。"
+    description: "当目标股票组中的股票连续上涨或下跌达到设定交易日数量时触发，用于识别短期趋势延续。",
+    score: "下跌分=35+min(天数*8,45)；上涨分=25+min(天数*7,40)。"
   },
   {
     key: "new_extreme",
@@ -42,7 +44,8 @@ const builtinRules = [
     scope: "可配置股票组",
     holdingRule: false,
     params: ["holding_extreme_windows"],
-    description: "当目标股票组中的股票创近一周、两周或四周新高新低时触发，用于识别价格区间突破。"
+    description: "当目标股票组中的股票创近一周、两周或四周新高新低时触发，用于识别价格区间突破。",
+    score: "事件分=28+min(窗口日数/2,45)，新低额外+8。"
   },
   {
     key: "multi_month_new_low",
@@ -50,7 +53,8 @@ const builtinRules = [
     scope: "可配置股票组",
     holdingRule: false,
     params: ["multi_month_new_low_windows"],
-    description: "当目标股票组中的股票创近两月、四月或六月新低时触发，用于发现低位机会或关注逻辑失效。"
+    description: "当目标股票组中的股票创近两月、四月或六月新低时触发，用于发现低位机会或关注逻辑失效。",
+    score: "事件分=30+min(月数*12,45)+关注级别加分，高+12、中+5、低+0。"
   },
   {
     key: "near_52_week_extreme",
@@ -58,7 +62,8 @@ const builtinRules = [
     scope: "可配置股票组",
     holdingRule: false,
     params: ["near_52_week_extreme_thresholds"],
-    description: "当目标股票组中的股票距离52周最高价或最低价进入3%、5%、7%档位时触发，用于识别接近年度高低位的机会和风险。"
+    description: "当目标股票组中的股票距离52周最高价或最低价进入3%、5%、7%档位时触发，用于识别接近年度高低位的机会和风险。",
+    score: "高位分=34+(7-档位)*5+异常加分；低位分=42+(7-档位)*6+严重度加分。"
   }
 ];
 
@@ -73,13 +78,14 @@ const parameterLabels: Record<string, string> = {
   near_52_week_extreme_thresholds: "52周高低位接近档位",
   history_lookback_days: "历史行情回看",
   ai_summary_enabled: "AI 整合摘要",
+  focus_score_multipliers: "关注级别分数因子",
   rule_target_groups: "规则适用股票组"
 };
 
 const globalParameterKeys = [
   "cooldown_minutes",
-  "focus_score_threshold",
   "history_lookback_days",
+  "focus_score_multipliers",
   "ai_summary_enabled"
 ];
 
@@ -111,6 +117,7 @@ const focusScoreFormula = [
   "接近52周高低位按3%、5%、7%档位提高分数，越接近极值分数越高。",
   "同一股票多条触发会叠加数量加分，每条 8 分，最多 30 分。",
   "出现 Warning 加 6 分，出现 Critical 加 12 分。",
+  "聚合后按股票身份乘以关注因子：持仓 1.0，高关注 0.9，中关注 0.7，低关注 0.6。",
   "最终分数封顶 100，达到重点关注分数线后进入监控页列表。"
 ];
 
@@ -128,7 +135,11 @@ const monitorScheduleItems = [
   "每次执行前会再次确认当前是 A 股交易时间"
 ];
 
-export function MonitorPage() {
+type MonitorPageProps = {
+  onViewStock?: (stockId: number) => void;
+};
+
+export function MonitorPage({ onViewStock }: MonitorPageProps) {
   const [focusItems, setFocusItems] = useState<MonitorFocus[]>([]);
   const [runs, setRuns] = useState<MonitorRun[]>([]);
   const [setting, setSetting] = useState<MonitorSetting | null>(null);
@@ -222,7 +233,7 @@ export function MonitorPage() {
         </div>
         <div className="alert-rule-list">
           {focusOnlyItems.map((item) => (
-            <MonitorResultCard item={item} key={item.id} />
+            <MonitorResultCard item={item} key={item.id} onViewStock={onViewStock} />
           ))}
           {focusOnlyItems.length === 0 && !isLoading ? <div className="empty-state">暂无重点关注股票</div> : null}
           {isLoading ? <div className="empty-state">加载中</div> : null}
@@ -240,7 +251,7 @@ export function MonitorPage() {
           </summary>
           <div className="alert-rule-list">
             {secondaryScanItems.map((item) => (
-              <MonitorResultCard item={item} key={item.id} />
+              <MonitorResultCard item={item} key={item.id} onViewStock={onViewStock} />
             ))}
             {secondaryScanItems.length === 0 && !isLoading ? <div className="empty-state">暂无低分扫描结果</div> : null}
             {isLoading ? <div className="empty-state">加载中</div> : null}
@@ -288,35 +299,144 @@ export function MonitorPage() {
 
 type MonitorResultCardProps = {
   item: MonitorFocus;
+  onViewStock?: (stockId: number) => void;
 };
 
-function MonitorResultCard({ item }: MonitorResultCardProps) {
+function MonitorResultCard({ item, onViewStock }: MonitorResultCardProps) {
+  const [isScoreDialogOpen, setIsScoreDialogOpen] = useState(false);
   const ruleEvents = getMonitorRuleEvents(item);
   return (
-    <article className={`monitor-result-card ${item.severity}`}>
-      <div className="monitor-result-basic">
-        <div>
-          <strong>{item.stock?.name ?? "未知股票"}</strong>
-          <span>{item.stock?.ts_code ?? "-"}</span>
-        </div>
-        <span>{severityLabels[item.severity]} · {item.event_count} 条触发</span>
-      </div>
-      <div className="monitor-result-score">
-        <strong>{item.score.toFixed(0)}</strong>
-        <span>监控评分</span>
-      </div>
-      <div className="monitor-result-rules">
-        {ruleEvents.map((event, index) => (
-          <div className="monitor-result-rule" key={`${event.message}-${index}`}>
-            <div>
-              <strong>{formatMonitorType(event.monitor_type) || item.reasons[index] || "监控规则"}</strong>
-              {typeof event.score === "number" ? <small>{event.score.toFixed(0)} 分</small> : null}
-            </div>
-            <span>{stripStockName(event.message, item.stock?.name)}</span>
+    <>
+      <article className={`monitor-result-card ${item.severity}`}>
+        <button
+          className="monitor-result-basic"
+          disabled={!item.stock?.id}
+          onClick={() => item.stock?.id && onViewStock?.(item.stock.id)}
+          title="查看个股页面"
+          type="button"
+        >
+          <div>
+            <strong>{item.stock?.name ?? "未知股票"}</strong>
+            <span>{item.stock?.ts_code ?? "-"}</span>
           </div>
-        ))}
-      </div>
-    </article>
+          <span>{severityLabels[item.severity]} · {item.event_count} 条触发</span>
+        </button>
+        <button
+          aria-label={`查看 ${item.stock?.name ?? "该股票"} 监控评分计算过程`}
+          className="monitor-result-score"
+          onClick={() => setIsScoreDialogOpen(true)}
+          type="button"
+        >
+          <strong>{item.score.toFixed(0)}</strong>
+          <span>监控评分</span>
+        </button>
+        <div className="monitor-result-rules">
+          {ruleEvents.map((event, index) => (
+            <div className="monitor-result-rule" key={`${event.message}-${index}`}>
+              <div>
+                <strong>{formatMonitorType(event.monitor_type) || item.reasons[index] || "监控规则"}</strong>
+                {typeof event.score === "number" ? <small>{event.score.toFixed(0)} 分</small> : null}
+              </div>
+              <span>{stripStockName(event.message, item.stock?.name)}</span>
+            </div>
+          ))}
+        </div>
+      </article>
+      {isScoreDialogOpen ? (
+        <MonitorScoreDialog item={item} onClose={() => setIsScoreDialogOpen(false)} />
+      ) : null}
+    </>
+  );
+}
+
+type MonitorScoreDialogProps = {
+  item: MonitorFocus;
+  onClose: () => void;
+};
+
+function MonitorScoreDialog({ item, onClose }: MonitorScoreDialogProps) {
+  const scoreBreakdown = getMonitorScoreBreakdown(item);
+  const multiplier = getMonitorScoreMultiplier(item);
+  const events = getMonitorRuleEvents(item);
+  return (
+    <div className="dialog-backdrop" role="presentation">
+      <section className="stock-profile-dialog monitor-score-dialog" role="dialog" aria-modal="true" aria-label="监控评分计算过程">
+        <header className="dialog-header">
+          <div>
+            <h2>监控评分</h2>
+            <span>{item.stock?.name ?? "未知股票"} · {item.stock?.ts_code ?? "-"}</span>
+          </div>
+          <div className="dialog-header-actions">
+            <button className="secondary-button" onClick={onClose} type="button">关闭</button>
+          </div>
+        </header>
+        <div className="stock-profile-content monitor-score-content">
+          <section className="monitor-score-summary">
+            <div>
+              <span>最终分</span>
+              <strong>{item.score.toFixed(2)}</strong>
+            </div>
+            <div>
+              <span>原始聚合分</span>
+              <strong>{formatScoreNumber(scoreBreakdown?.rawScore)}</strong>
+            </div>
+            <div>
+              <span>关注因子</span>
+              <strong>{multiplier ? `${multiplier.label} x ${multiplier.multiplier.toFixed(2)}` : "-"}</strong>
+            </div>
+            <div>
+              <span>重点关注线</span>
+              <strong>{formatScoreNumber(scoreBreakdown?.threshold)}</strong>
+            </div>
+          </section>
+          {scoreBreakdown ? (
+            <section className="monitor-score-section">
+              <h3>聚合计算</h3>
+              <div className="monitor-score-breakdown">
+                <span>最高事件分</span>
+                <strong>{formatScoreNumber(scoreBreakdown.maxEventScore)}</strong>
+                <span>触发数量加分</span>
+                <strong>{formatScoreNumber(scoreBreakdown.eventCountBonus)}</strong>
+                <span>Warning 加分</span>
+                <strong>{formatScoreNumber(scoreBreakdown.warningBonus)}</strong>
+                <span>Critical 加分</span>
+                <strong>{formatScoreNumber(scoreBreakdown.criticalBonus)}</strong>
+                <span>原始分</span>
+                <strong>{formatScoreNumber(scoreBreakdown.rawScore)}</strong>
+                <span>乘以关注因子</span>
+                <strong>{formatScoreNumber(scoreBreakdown.adjustedScore)}</strong>
+              </div>
+            </section>
+          ) : null}
+          <section className="monitor-score-section">
+            <h3>事件来源</h3>
+            <div className="monitor-score-event-list">
+              {events.map((event, index) => (
+                <article className="monitor-score-event" key={`${event.message}-${index}`}>
+                  <div>
+                    <strong>{formatMonitorType(event.monitor_type) || item.reasons[index] || "监控规则"}</strong>
+                    <span>{formatScoreNumber(event.score)} 分</span>
+                  </div>
+                  <p>{stripStockName(event.message, item.stock?.name)}</p>
+                  {event.score_breakdown ? (
+                    <div className="monitor-score-components">
+                      <span>基础分</span>
+                      <strong>{formatScoreNumber(event.score_breakdown.base)}</strong>
+                      {event.score_breakdown.components.map((component) => (
+                        <Fragment key={component.key}>
+                          <span>{component.label}</span>
+                          <strong>{formatScoreNumber(component.value)}</strong>
+                        </Fragment>
+                      ))}
+                    </div>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          </section>
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -328,6 +448,7 @@ type MonitorRulesDialogProps = {
 
 function MonitorRulesDialog({ setting, onClose, onSaved }: MonitorRulesDialogProps) {
   const [draft, setDraft] = useState<Record<string, unknown>>(setting.settings);
+  const [focusThresholdInput, setFocusThresholdInput] = useState(String(getSettingNumber(setting.settings, "focus_score_threshold") ?? 55));
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -378,6 +499,32 @@ function MonitorRulesDialog({ setting, onClose, onSaved }: MonitorRulesDialogPro
     }
   }
 
+  async function updateFocusScoreThreshold(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const nextThreshold = Number(focusThresholdInput);
+    if (!Number.isFinite(nextThreshold) || nextThreshold < 0 || nextThreshold > 100) {
+      setError("重点关注分数线需要在 0 到 100 之间");
+      return;
+    }
+    const nextDraft = {
+      ...draft,
+      focus_score_threshold: Math.round(nextThreshold * 100) / 100
+    };
+    setDraft(nextDraft);
+    setIsSaving(true);
+    setError(null);
+    try {
+      const nextSetting = await updateMonitorSetting({ settings: nextDraft });
+      setDraft(nextSetting.settings);
+      setFocusThresholdInput(String(getSettingNumber(nextSetting.settings, "focus_score_threshold") ?? nextThreshold));
+      onSaved(nextSetting);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存重点关注分数线失败");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   return (
     <div className="dialog-backdrop" role="presentation">
       <section className="stock-profile-dialog monitor-rules-dialog" role="dialog" aria-modal="true" aria-label="监控规则设置">
@@ -393,6 +540,20 @@ function MonitorRulesDialog({ setting, onClose, onSaved }: MonitorRulesDialogPro
         <div className="stock-profile-content monitor-rules-content">
           {error ? <p className="error-text dialog-error">{error}</p> : null}
           <section className="monitor-parameter-panel">
+            <form className="monitor-threshold-editor" onSubmit={(event) => void updateFocusScoreThreshold(event)}>
+              <span>{parameterLabels.focus_score_threshold}</span>
+              <input
+                aria-label="重点关注分数线"
+                disabled={isSaving}
+                max="100"
+                min="0"
+                onChange={(event) => setFocusThresholdInput(event.target.value)}
+                step="1"
+                type="number"
+                value={focusThresholdInput}
+              />
+              <button className="primary-button" disabled={isSaving} type="submit">保存</button>
+            </form>
             {globalParameterKeys.map((key) => (
               <div className="monitor-parameter" key={key}>
                 <span>{parameterLabels[key] ?? key}</span>
@@ -407,7 +568,10 @@ function MonitorRulesDialog({ setting, onClose, onSaved }: MonitorRulesDialogPro
                   <strong>{rule.name}</strong><br/>
                   <span>{rule.scope}</span>
                 </div>
-                <p>{rule.description}</p>
+                <div className="monitor-rule-description">
+                  <p>{rule.description}</p>
+                  <p className="monitor-rule-score">{rule.score}</p>
+                </div>
                 <div className="monitor-rule-params">
                   {rule.params.map((param) => (
                     <span key={param}>{parameterLabels[param] ?? param}: {formatSettingValue(param, draft[param])}</span>
@@ -569,6 +733,28 @@ type MonitorRuleEvent = {
   monitor_type?: string;
   message: string;
   score?: number;
+  score_breakdown?: MonitorEventScoreBreakdown;
+};
+
+type MonitorScoreComponent = {
+  key: string;
+  label: string;
+  value: number;
+};
+
+type MonitorEventScoreBreakdown = {
+  base?: number;
+  components: MonitorScoreComponent[];
+};
+
+type MonitorFocusScoreBreakdown = {
+  maxEventScore?: number;
+  eventCountBonus?: number;
+  criticalBonus?: number;
+  warningBonus?: number;
+  rawScore?: number;
+  adjustedScore?: number;
+  threshold?: number;
 };
 
 function getMonitorRuleEvents(item: MonitorFocus): MonitorRuleEvent[] {
@@ -587,7 +773,8 @@ function getMonitorRuleEvents(item: MonitorFocus): MonitorRuleEvent[] {
       events.push({
         monitor_type: typeof record.monitor_type === "string" ? record.monitor_type : undefined,
         message,
-        score: typeof record.score === "number" ? record.score : undefined
+        score: typeof record.score === "number" ? record.score : undefined,
+        score_breakdown: parseMonitorEventScoreBreakdown(record.score_breakdown)
       });
     });
     return events.slice(0, 6);
@@ -600,6 +787,77 @@ function formatMonitorType(value: string | undefined) {
     return "";
   }
   return builtinRules.find((rule) => rule.key === value)?.name ?? value;
+}
+
+function getMonitorScoreMultiplier(item: MonitorFocus) {
+  const raw = item.raw_context.score_multiplier;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const record = raw as Record<string, unknown>;
+  if (typeof record.multiplier !== "number") {
+    return null;
+  }
+  return {
+    label: typeof record.label === "string" ? record.label : "关注因子",
+    multiplier: record.multiplier
+  };
+}
+
+function getMonitorScoreBreakdown(item: MonitorFocus): MonitorFocusScoreBreakdown | null {
+  const raw = item.raw_context.score_breakdown;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const record = raw as Record<string, unknown>;
+  return {
+    maxEventScore: toOptionalNumber(record.max_event_score),
+    eventCountBonus: toOptionalNumber(record.event_count_bonus),
+    criticalBonus: toOptionalNumber(record.critical_bonus),
+    warningBonus: toOptionalNumber(record.warning_bonus),
+    rawScore: toOptionalNumber(record.raw_score),
+    adjustedScore: toOptionalNumber(record.adjusted_score),
+    threshold: toOptionalNumber(item.raw_context.focus_score_threshold)
+  };
+}
+
+function parseMonitorEventScoreBreakdown(value: unknown): MonitorEventScoreBreakdown | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  const rawComponents = record.components;
+  const components = Array.isArray(rawComponents)
+    ? rawComponents.flatMap((component): MonitorScoreComponent[] => {
+        if (!component || typeof component !== "object" || Array.isArray(component)) {
+          return [];
+        }
+        const componentRecord = component as Record<string, unknown>;
+        const componentValue = toOptionalNumber(componentRecord.value);
+        if (componentValue == null) {
+          return [];
+        }
+        return [
+          {
+            key: typeof componentRecord.key === "string" ? componentRecord.key : String(componentRecord.label ?? componentValue),
+            label: typeof componentRecord.label === "string" ? componentRecord.label : "加分项",
+            value: componentValue
+          }
+        ];
+      })
+    : [];
+  return {
+    base: toOptionalNumber(record.base),
+    components
+  };
+}
+
+function toOptionalNumber(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function formatScoreNumber(value: number | undefined) {
+  return typeof value === "number" ? value.toFixed(Number.isInteger(value) ? 0 : 2) : "-";
 }
 
 function stripStockName(message: string, stockName: string | undefined) {
@@ -619,6 +877,17 @@ function formatSettingValue(key: string, value: unknown) {
   }
   if (key === "rule_target_groups") {
     return "适用范围";
+  }
+  if (key === "focus_score_multipliers" && value && typeof value === "object" && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    return [
+      ["holding", "持仓"],
+      ["high", "高"],
+      ["medium", "中"],
+      ["low", "低"]
+    ]
+      .map(([factorKey, label]) => `${label} ${typeof record[factorKey] === "number" ? record[factorKey] : "-"}`)
+      .join(" / ");
   }
   if (Array.isArray(value)) {
     const unit = key === "multi_month_new_low_windows" ? "个月" : key === "near_52_week_extreme_thresholds" ? "%" : "日";

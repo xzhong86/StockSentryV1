@@ -229,6 +229,11 @@ def _merge_monitor_settings(settings: dict | None) -> dict:
         **DEFAULT_MONITOR_SETTINGS["rule_target_groups"],
         **(rule_target_groups if isinstance(rule_target_groups, dict) else {}),
     }
+    focus_score_multipliers = merged.get("focus_score_multipliers")
+    merged["focus_score_multipliers"] = {
+        **DEFAULT_MONITOR_SETTINGS["focus_score_multipliers"],
+        **(focus_score_multipliers if isinstance(focus_score_multipliers, dict) else {}),
+    }
     merged["multi_month_new_low_windows"] = _multi_month_new_low_months(merged.get("multi_month_new_low_windows"))
     merged["near_52_week_extreme_thresholds"] = _near_52_week_thresholds(
         merged.get("near_52_week_extreme_thresholds")

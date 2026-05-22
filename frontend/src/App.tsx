@@ -42,6 +42,13 @@ export function App() {
   const [active, setActive] = useState("dashboard");
   const [session, setSession] = useState<Session | null>(() => loadSession());
   const [selectedStockId, setSelectedStockId] = useState<number | null>(null);
+  const [stockDetailScrollRequest, setStockDetailScrollRequest] = useState(0);
+
+  function viewStockDetail(stockId: number) {
+    setSelectedStockId(stockId);
+    setStockDetailScrollRequest((value) => value + 1);
+    setActive("stock-detail");
+  }
 
   if (!session) {
     return <LoginPage onLogin={setSession} />;
@@ -89,17 +96,23 @@ export function App() {
       <main className="main">
         {active === "watchlist" ? (
           <WatchlistPage
-            onViewStock={(stockId) => {
-              setSelectedStockId(stockId);
-              setActive("stock-detail");
-            }}
+            onViewStock={viewStockDetail}
           />
         ) : null}
-        {active === "stock-detail" ? <StockDetailPage selectedStockId={selectedStockId} /> : null}
+        {active === "stock-detail" ? (
+          <StockDetailPage
+            basicInfoScrollRequest={stockDetailScrollRequest}
+            selectedStockId={selectedStockId}
+          />
+        ) : null}
         {active === "portfolio" ? <PortfolioPage /> : null}
         {active === "info-import" ? <InfoImportPage /> : null}
         {active === "reports" ? <ReportsPage /> : null}
-        {active === "monitor" ? <MonitorPage /> : null}
+        {active === "monitor" ? (
+          <MonitorPage
+            onViewStock={viewStockDetail}
+          />
+        ) : null}
         {active === "alerts" ? <AlertsPage /> : null}
         {active === "debug" ? <DebugPage /> : null}
         {active === "settings" ? <SettingsPage /> : null}
