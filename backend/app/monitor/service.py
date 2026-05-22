@@ -13,6 +13,7 @@ from app.monitor.rules import (
     DEFAULT_MONITOR_SETTINGS,
     MONITOR_CONSECUTIVE_MOVE,
     MONITOR_MULTI_MONTH_NEW_LOW,
+    MONITOR_NEAR_52_WEEK_EXTREME,
     MONITOR_NEW_EXTREME,
     AlertQuote,
     KlinePoint,
@@ -21,10 +22,13 @@ from app.monitor.rules import (
     _evaluate_consecutive_move,
     _evaluate_holding,
     _evaluate_multi_month_new_low,
+    _evaluate_near_52_week_extreme,
     _evaluate_new_extreme,
     _focus_score,
     _focus_severity,
+    _history_lookback_days,
     _multi_month_new_low_months,
+    _near_52_week_thresholds,
     _target_stock_ids,
 )
 
@@ -111,6 +115,7 @@ class MonitorService:
             (MONITOR_CONSECUTIVE_MOVE, _evaluate_consecutive_move),
             (MONITOR_NEW_EXTREME, _evaluate_new_extreme),
             (MONITOR_MULTI_MONTH_NEW_LOW, _evaluate_multi_month_new_low),
+            (MONITOR_NEAR_52_WEEK_EXTREME, _evaluate_near_52_week_extreme),
         ):
             target_stock_ids = _target_stock_ids(settings, monitor_type, holdings, watch_items)
             for stock_id in target_stock_ids:
@@ -357,6 +362,10 @@ def _merge_settings(setting: MonitorSetting) -> dict[str, Any]:
         **(settings.get("rule_target_groups") if isinstance(settings.get("rule_target_groups"), dict) else {}),
     }
     settings["multi_month_new_low_windows"] = _multi_month_new_low_months(settings.get("multi_month_new_low_windows"))
+    settings["near_52_week_extreme_thresholds"] = _near_52_week_thresholds(
+        settings.get("near_52_week_extreme_thresholds")
+    )
+    settings["history_lookback_days"] = _history_lookback_days(settings.get("history_lookback_days"))
     return settings
 
 

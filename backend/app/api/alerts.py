@@ -6,7 +6,12 @@ from app.core.database import get_session
 from app.models import AlertEvent, MonitorFocus, MonitorRun, MonitorSetting, Stock, User
 from app.models.base import utc_now
 from app.monitor.service import MonitorService
-from app.monitor.rules import DEFAULT_MONITOR_SETTINGS, _multi_month_new_low_months
+from app.monitor.rules import (
+    DEFAULT_MONITOR_SETTINGS,
+    _history_lookback_days,
+    _multi_month_new_low_months,
+    _near_52_week_thresholds,
+)
 from app.schemas.alerts import (
     AlertEventRead,
     AlertScanResponse,
@@ -225,6 +230,10 @@ def _merge_monitor_settings(settings: dict | None) -> dict:
         **(rule_target_groups if isinstance(rule_target_groups, dict) else {}),
     }
     merged["multi_month_new_low_windows"] = _multi_month_new_low_months(merged.get("multi_month_new_low_windows"))
+    merged["near_52_week_extreme_thresholds"] = _near_52_week_thresholds(
+        merged.get("near_52_week_extreme_thresholds")
+    )
+    merged["history_lookback_days"] = _history_lookback_days(merged.get("history_lookback_days"))
     return merged
 
 

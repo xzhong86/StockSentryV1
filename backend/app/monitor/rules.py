@@ -15,6 +15,7 @@ MONITOR_HOLDING_COST_DEVIATION = "holding_cost_deviation"
 MONITOR_CONSECUTIVE_MOVE = "consecutive_move"
 MONITOR_NEW_EXTREME = "new_extreme"
 MONITOR_MULTI_MONTH_NEW_LOW = "multi_month_new_low"
+MONITOR_NEAR_52_WEEK_EXTREME = "near_52_week_extreme"
 
 TARGET_GROUP_HOLDING = "holding"
 TARGET_GROUP_ALL_WATCHLIST = "all_watchlist"
@@ -29,18 +30,21 @@ DEFAULT_MONITOR_SETTINGS: dict[str, Any] = {
     "consecutive_days": 3,
     "holding_extreme_windows": [5, 10, 20],
     "multi_month_new_low_windows": [2, 4, 6],
-    "history_lookback_days": 190,
+    "near_52_week_extreme_thresholds": [3, 5, 7],
+    "history_lookback_days": 370,
     "ai_summary_enabled": False,
     "enabled_rules": {
         MONITOR_HOLDING_COST_DEVIATION: True,
         MONITOR_CONSECUTIVE_MOVE: True,
         MONITOR_NEW_EXTREME: True,
         MONITOR_MULTI_MONTH_NEW_LOW: True,
+        MONITOR_NEAR_52_WEEK_EXTREME: True,
     },
     "rule_target_groups": {
         MONITOR_CONSECUTIVE_MOVE: [TARGET_GROUP_HOLDING],
         MONITOR_NEW_EXTREME: [TARGET_GROUP_HOLDING],
         MONITOR_MULTI_MONTH_NEW_LOW: [TARGET_GROUP_ALL_WATCHLIST],
+        MONITOR_NEAR_52_WEEK_EXTREME: [TARGET_GROUP_ALL_WATCHLIST],
     },
 }
 
@@ -73,6 +77,8 @@ class StockMonitorFeatures:
     new_high_windows: list[int] = field(default_factory=list)
     new_low_windows: list[int] = field(default_factory=list)
     new_low_month_windows: list[int] = field(default_factory=list)
+    fifty_two_week_high: float | None = None
+    fifty_two_week_low: float | None = None
     source: str = "unavailable"
     errors: list[dict[str, str]] = field(default_factory=list)
 
@@ -245,6 +251,76 @@ def _evaluate_multi_month_new_low(
     return candidates
 
 
+def _evaluate_near_52_week_extreme(
+    stock: Stock,
+    item: WatchlistItem | None,
+    features: StockMonitorFeatures,
+    settings: dict[str, Any],
+    is_holding: bool,
+) -> list[MonitorCandidate]:
+    candidates: list[MonitorCandidate] = []
+    if not _rule_enabled(settings, MONITOR_NEAR_52_WEEK_EXTREME):
+        return candidates
+    current_price = features.current_price
+    thresholds = _near_52_week_thresholds(settings.get("near_52_week_extreme_thresholds"))
+    if current_price is None or current_price <= 0 or not thresholds:
+        return candidates
+
+    scope = _scope_name(item, is_holding)
+    scope_label = "持仓" if scope == "holding" else "关注池"
+    high = features.fifty_two_week_high
+    low = features.fifty_two_week_low
+
+    high_tier = _matched_near_high_tier(current_price, high, thresholds)
+    if high_tier is not None and high is not None:
+        distance_pct = (high - current_price) / high * 100
+        severity = AlertSeverity.WARNING if high_tier <= 3 else AlertSeverity.WATCH
+        candidates.append(
+            _candidate(
+                stock,
+                MONITOR_NEAR_52_WEEK_EXTREME,
+                f"{scope}:high:{high_tier:g}pct",
+                severity,
+                f"{stock.name} 接近 52 周高位",
+                f"{scope_label}股票当前价 {current_price:.2f} 距 52 周高位 {high:.2f} 约 {max(distance_pct, 0):.2f}%",
+                34 + (7 - high_tier) * 5 + (8 if severity == AlertSeverity.WARNING else 0),
+                {
+                    "scope": scope,
+                    "direction": "high",
+                    "current_price": current_price,
+                    "fifty_two_week_high": high,
+                    "distance_pct": distance_pct,
+                    "threshold_pct": high_tier,
+                },
+            )
+        )
+
+    low_tier = _matched_near_low_tier(current_price, low, thresholds)
+    if low_tier is not None and low is not None:
+        distance_pct = (current_price - low) / low * 100
+        severity = AlertSeverity.CRITICAL if low_tier <= 3 else AlertSeverity.WARNING if low_tier <= 5 else AlertSeverity.WATCH
+        candidates.append(
+            _candidate(
+                stock,
+                MONITOR_NEAR_52_WEEK_EXTREME,
+                f"{scope}:low:{low_tier:g}pct",
+                severity,
+                f"{stock.name} 接近 52 周低位",
+                f"{scope_label}股票当前价 {current_price:.2f} 距 52 周低位 {low:.2f} 约 {max(distance_pct, 0):.2f}%",
+                42 + (7 - low_tier) * 6 + (12 if severity == AlertSeverity.CRITICAL else 6 if severity == AlertSeverity.WARNING else 0),
+                {
+                    "scope": scope,
+                    "direction": "low",
+                    "current_price": current_price,
+                    "fifty_two_week_low": low,
+                    "distance_pct": distance_pct,
+                    "threshold_pct": low_tier,
+                },
+            )
+        )
+    return candidates
+
+
 def _build_features(
     stock: Stock,
     quote: AlertQuote,
@@ -263,6 +339,8 @@ def _build_features(
         new_high_windows=_new_extreme_windows(history, "high"),
         new_low_windows=_new_extreme_windows(history, "low"),
         new_low_month_windows=_new_low_month_windows(history),
+        fifty_two_week_high=_fifty_two_week_high(history),
+        fifty_two_week_low=_fifty_two_week_low(history),
         source=source,
         errors=errors,
     )
@@ -467,6 +545,52 @@ def _multi_month_new_low_months(value: Any) -> list[int]:
     for item in values:
         months.append(max(round(item / 21), 1) if item > 12 else item)
     return sorted({month for month in months if month > 0})
+
+
+def _near_52_week_thresholds(value: Any) -> list[float]:
+    if not isinstance(value, list):
+        return list(DEFAULT_MONITOR_SETTINGS["near_52_week_extreme_thresholds"])
+    thresholds: list[float] = []
+    for item in value:
+        try:
+            threshold = float(item)
+        except (TypeError, ValueError):
+            continue
+        if threshold > 0:
+            thresholds.append(threshold)
+    return sorted(set(thresholds))
+
+
+def _history_lookback_days(value: Any) -> int:
+    try:
+        days = int(value)
+    except (TypeError, ValueError):
+        days = int(DEFAULT_MONITOR_SETTINGS["history_lookback_days"])
+    return max(days, int(DEFAULT_MONITOR_SETTINGS["history_lookback_days"]))
+
+
+def _matched_near_high_tier(current_price: float, high: float | None, thresholds: list[float]) -> float | None:
+    if high is None or high <= 0:
+        return None
+    matched = [threshold for threshold in thresholds if current_price >= high * (1 - threshold / 100)]
+    return min(matched) if matched else None
+
+
+def _matched_near_low_tier(current_price: float, low: float | None, thresholds: list[float]) -> float | None:
+    if low is None or low <= 0:
+        return None
+    matched = [threshold for threshold in thresholds if current_price <= low * (1 + threshold / 100)]
+    return min(matched) if matched else None
+
+
+def _fifty_two_week_high(history: list[KlinePoint]) -> float | None:
+    highs = [point.high for point in history if point.high is not None]
+    return max(highs) if highs else None
+
+
+def _fifty_two_week_low(history: list[KlinePoint]) -> float | None:
+    lows = [point.low for point in history if point.low is not None]
+    return min(lows) if lows else None
 
 
 def _add_months(value: date, months: int) -> date:

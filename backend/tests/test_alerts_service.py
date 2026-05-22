@@ -8,12 +8,14 @@ from app.monitor.rules import (
     MONITOR_CONSECUTIVE_MOVE,
     MONITOR_HOLDING_COST_DEVIATION,
     MONITOR_MULTI_MONTH_NEW_LOW,
+    MONITOR_NEAR_52_WEEK_EXTREME,
     MONITOR_NEW_EXTREME,
     StockMonitorFeatures,
     _build_features,
     _evaluate_consecutive_move,
     _evaluate_holding,
     _evaluate_multi_month_new_low,
+    _evaluate_near_52_week_extreme,
     _evaluate_new_extreme,
     _target_stock_ids,
 )
@@ -148,6 +150,54 @@ def test_multi_month_new_low_uses_calendar_month_window():
     assert candidates[0].fingerprint == "1:multi_month_new_low:2m"
 
 
+def test_near_52_week_low_uses_tightest_matched_threshold():
+    stock = Stock(id=1, user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
+    item = WatchlistItem(id=3, user_id=1, stock_id=1, attention_level=AttentionLevel.HIGH)
+    history = [
+        KlinePoint(trade_date=date(2025, 6, 1), high=14.0, low=10.0, close=11.0),
+        KlinePoint(trade_date=date(2026, 5, 22), high=11.0, low=10.4, close=10.5),
+    ]
+    features = _build_features(stock, AlertQuote(price=10.4), history, "test", [])
+
+    candidates = _evaluate_near_52_week_extreme(
+        stock,
+        item,
+        features,
+        {"near_52_week_extreme_thresholds": [3, 5, 7]},
+        is_holding=False,
+    )
+
+    assert len(candidates) == 1
+    assert candidates[0].monitor_type == MONITOR_NEAR_52_WEEK_EXTREME
+    assert candidates[0].severity == AlertSeverity.WARNING
+    assert candidates[0].fingerprint == "1:near_52_week_extreme:watchlist:low:5pct"
+    assert candidates[0].context["threshold_pct"] == 5
+    assert candidates[0].context["fifty_two_week_low"] == 10.0
+
+
+def test_near_52_week_high_creates_warning_at_three_percent():
+    stock = Stock(id=1, user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
+    history = [
+        KlinePoint(trade_date=date(2025, 6, 1), high=20.0, low=12.0, close=18.0),
+        KlinePoint(trade_date=date(2026, 5, 22), high=19.6, low=18.8, close=19.5),
+    ]
+    features = _build_features(stock, AlertQuote(price=19.5), history, "test", [])
+
+    candidates = _evaluate_near_52_week_extreme(
+        stock,
+        None,
+        features,
+        {"near_52_week_extreme_thresholds": [3, 5, 7]},
+        is_holding=True,
+    )
+
+    assert len(candidates) == 1
+    assert candidates[0].monitor_type == MONITOR_NEAR_52_WEEK_EXTREME
+    assert candidates[0].severity == AlertSeverity.WARNING
+    assert candidates[0].fingerprint == "1:near_52_week_extreme:holding:high:3pct"
+    assert candidates[0].context["fifty_two_week_high"] == 20.0
+
+
 def test_target_stock_ids_respects_medium_high_attention_group():
     holdings = [Holding(id=1, user_id=1, stock_id=10, quantity=100, average_cost=8)]
     watch_items = [
@@ -157,8 +207,8 @@ def test_target_stock_ids_respects_medium_high_attention_group():
     ]
 
     stock_ids = _target_stock_ids(
-        {"rule_target_groups": {MONITOR_MULTI_MONTH_NEW_LOW: ["medium_high_attention"]}},
-        MONITOR_MULTI_MONTH_NEW_LOW,
+        {"rule_target_groups": {MONITOR_NEAR_52_WEEK_EXTREME: ["medium_high_attention"]}},
+        MONITOR_NEAR_52_WEEK_EXTREME,
         holdings,
         watch_items,
     )

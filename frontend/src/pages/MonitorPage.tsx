@@ -51,6 +51,14 @@ const builtinRules = [
     holdingRule: false,
     params: ["multi_month_new_low_windows"],
     description: "当目标股票组中的股票创近两月、四月或六月新低时触发，用于发现低位机会或关注逻辑失效。"
+  },
+  {
+    key: "near_52_week_extreme",
+    name: "接近52周高低位",
+    scope: "可配置股票组",
+    holdingRule: false,
+    params: ["near_52_week_extreme_thresholds"],
+    description: "当目标股票组中的股票距离52周最高价或最低价进入3%、5%、7%档位时触发，用于识别接近年度高低位的机会和风险。"
   }
 ];
 
@@ -62,6 +70,7 @@ const parameterLabels: Record<string, string> = {
   consecutive_days: "连续涨跌天数",
   holding_extreme_windows: "阶段高低点窗口",
   multi_month_new_low_windows: "多月新低月份",
+  near_52_week_extreme_thresholds: "52周高低位接近档位",
   history_lookback_days: "历史行情回看",
   ai_summary_enabled: "AI 整合摘要",
   rule_target_groups: "规则适用股票组"
@@ -99,6 +108,7 @@ const targetGroups = [
 
 const focusScoreFormula = [
   "单条触发有基础分：成本偏离、连续涨跌、阶段高低点会按幅度、天数或跨度提高分数。",
+  "接近52周高低位按3%、5%、7%档位提高分数，越接近极值分数越高。",
   "同一股票多条触发会叠加数量加分，每条 8 分，最多 30 分。",
   "出现 Warning 加 6 分，出现 Critical 加 12 分。",
   "最终分数封顶 100，达到重点关注分数线后进入监控页列表。"
@@ -107,7 +117,8 @@ const focusScoreFormula = [
 const defaultRuleTargetGroups: Record<string, string[]> = {
   consecutive_move: ["holding"],
   new_extreme: ["holding"],
-  multi_month_new_low: ["all_watchlist"]
+  multi_month_new_low: ["all_watchlist"],
+  near_52_week_extreme: ["all_watchlist"]
 };
 
 const monitorScheduleItems = [
@@ -610,7 +621,7 @@ function formatSettingValue(key: string, value: unknown) {
     return "适用范围";
   }
   if (Array.isArray(value)) {
-    const unit = key === "multi_month_new_low_windows" ? "个月" : "日";
+    const unit = key === "multi_month_new_low_windows" ? "个月" : key === "near_52_week_extreme_thresholds" ? "%" : "日";
     return value.map((item) => `${item}${unit}`).join(" / ");
   }
   if (typeof value === "boolean") {
