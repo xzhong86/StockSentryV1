@@ -108,6 +108,28 @@ class StockHistoryResponse(SQLModel):
     points: list[KlinePoint]
 
 
+class PriceDistributionBin(SQLModel):
+    index: int
+    price_start: float
+    price_end: float
+    price_mid: float
+    value: float
+    percent: float
+
+
+class StockPriceDistributionResponse(SQLModel):
+    stock: StockRead
+    days: int
+    bins: int
+    source: str
+    trade_days: int
+    min_price: float | None = None
+    max_price: float | None = None
+    bin_width: float | None = None
+    holding_average_cost: float | None = None
+    bins_data: list[PriceDistributionBin]
+
+
 class StockQuote(SQLModel):
     price: float | None = None
     change: float | None = None

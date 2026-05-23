@@ -44,6 +44,28 @@ export type StockHistory = {
   points: KlinePoint[];
 };
 
+export type PriceDistributionBin = {
+  index: number;
+  price_start: number;
+  price_end: number;
+  price_mid: number;
+  value: number;
+  percent: number;
+};
+
+export type StockPriceDistribution = {
+  stock: Stock;
+  days: number;
+  bins: number;
+  source: string;
+  trade_days: number;
+  min_price?: number | null;
+  max_price?: number | null;
+  bin_width?: number | null;
+  holding_average_cost?: number | null;
+  bins_data: PriceDistributionBin[];
+};
+
 export type StockQuote = {
   price?: number | null;
   change?: number | null;
@@ -475,6 +497,11 @@ export function getStock(stockId: number) {
 
 export function getStockHistory(stockId: number, period: "daily" | "weekly" | "monthly") {
   return request<StockHistory>(`/stocks/${stockId}/history?period=${period}`);
+}
+
+export function getStockPriceDistribution(stockId: number, days = 183, bins = 100) {
+  const params = new URLSearchParams({ days: String(days), bins: String(bins) });
+  return request<StockPriceDistribution>(`/stocks/${stockId}/price-distribution?${params.toString()}`);
 }
 
 export function getStockSnapshot(stockId: number, realtime = true) {

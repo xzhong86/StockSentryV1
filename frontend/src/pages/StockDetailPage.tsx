@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FilePenLine } from "lucide-react";
 import {
   Bar,
+  BarChart,
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -15,10 +17,13 @@ import { StockProfileDialog } from "../components/StockProfileDialog";
 import {
   getStockSnapshot,
   getStockHistory,
+  getStockPriceDistribution,
   listStocks,
   type KlinePoint,
+  type PriceDistributionBin,
   type Stock,
   type StockHistory,
+  type StockPriceDistribution,
   type StockSnapshot
 } from "../services/api";
 
@@ -26,6 +31,12 @@ type StockDetailPageProps = {
   basicInfoScrollRequest?: number;
   selectedStockId?: number | null;
 };
+
+const PRICE_DISTRIBUTION_RANGES = [
+  { label: "六个月", days: 183 },
+  { label: "一年", days: 370 },
+  { label: "两年", days: 730 }
+] as const;
 
 const REALTIME_SNAPSHOT_STORAGE_KEY = "stocksentry.stockDetail.realtime";
 
@@ -170,6 +181,114 @@ function KlineTooltip({ active, payload }: { active?: boolean; payload?: Array<{
   );
 }
 
+function PriceDistributionTooltip({
+  active,
+  payload
+}: {
+  active?: boolean;
+  payload?: Array<{ payload: PriceDistributionBin }>;
+}) {
+  if (!active || !payload?.length) {
+    return null;
+  }
+  const bin = payload[0].payload;
+  return (
+    <div className="chart-tooltip">
+      <strong>{formatNumber(bin.price_start)} - {formatNumber(bin.price_end)}</strong>
+      <span>分布权重 {formatNumber(bin.value)}</span>
+      <span>占比 {formatPercent(bin.percent)}</span>
+    </div>
+  );
+}
+
+function PriceDistributionChart({
+  distribution,
+  currentPrice,
+  selectedDays,
+  onSelectedDaysChange,
+  isLoading,
+  error
+}: {
+  distribution: StockPriceDistribution | null;
+  currentPrice?: number | null;
+  selectedDays: number;
+  onSelectedDaysChange: (days: number) => void;
+  isLoading: boolean;
+  error: string | null;
+}) {
+  const data = distribution?.bins_data ?? [];
+  const averageCost = distribution?.holding_average_cost;
+  const hasAverageCost = averageCost !== null && averageCost !== undefined && averageCost > 0;
+  return (
+    <section className="panel">
+      <div className="panel-title">
+        <h2>价格分布</h2>
+        <div className="price-distribution-header-tools">
+          <select
+            aria-label="价格分布时间范围"
+            onChange={(event) => onSelectedDaysChange(Number(event.target.value))}
+            value={selectedDays}
+          >
+            {PRICE_DISTRIBUTION_RANGES.map((range) => (
+              <option key={range.days} value={range.days}>
+                {range.label}
+              </option>
+            ))}
+          </select>
+          <span>
+            {isLoading
+              ? "加载中"
+              : distribution
+                ? `${distribution.source} · ${distribution.trade_days} 个交易日 · ${distribution.bins} 桶`
+                : error
+                  ? "加载失败"
+                  : "等待选择股票"}
+          </span>
+        </div>
+      </div>
+      <div className="price-distribution-chart">
+        {isLoading ? (
+          <div className="empty-state">加载中</div>
+        ) : data.length > 0 ? (
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} margin={{ top: 8, right: 18, bottom: 4, left: 8 }}>
+              <CartesianGrid stroke="#edf0ea" vertical={false} />
+              <XAxis
+                dataKey="price_mid"
+                domain={["dataMin", "dataMax"]}
+                tick={{ fontSize: 12 }}
+                tickFormatter={(value) => formatNumber(Number(value))}
+                type="number"
+              />
+              <YAxis tick={{ fontSize: 12 }} width={42} />
+              <Tooltip content={<PriceDistributionTooltip />} />
+              <Bar dataKey="value" fill="#7a9a82" maxBarSize={10} />
+              {currentPrice !== null && currentPrice !== undefined ? (
+                <ReferenceLine
+                  x={currentPrice}
+                  stroke="#b3312b"
+                  strokeDasharray="4 4"
+                  label={{ value: "现价", position: "insideTopRight", fill: "#b3312b", fontSize: 12 }}
+                />
+              ) : null}
+              {hasAverageCost ? (
+                <ReferenceLine
+                  x={averageCost}
+                  stroke="#4b7c9e"
+                  strokeDasharray="4 4"
+                  label={{ value: "成本", position: "insideTopLeft", fill: "#4b7c9e", fontSize: 12 }}
+                />
+              ) : null}
+            </BarChart>
+          </ResponsiveContainer>
+        ) : (
+          <div className="empty-state">{error || "暂无价格分布数据"}</div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function KlineChart({
   title,
   history,
@@ -243,6 +362,8 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
   const [daily, setDaily] = useState<StockHistory | null>(null);
   const [weekly, setWeekly] = useState<StockHistory | null>(null);
   const [monthly, setMonthly] = useState<StockHistory | null>(null);
+  const [priceDistribution, setPriceDistribution] = useState<StockPriceDistribution | null>(null);
+  const [priceDistributionDays, setPriceDistributionDays] = useState<number>(PRICE_DISTRIBUTION_RANGES[0].days);
   const [snapshot, setSnapshot] = useState<StockSnapshot | null>(null);
   const [isRealtimeEnabled, setIsRealtimeEnabled] = useState(readRealtimePreference);
   const [stockListError, setStockListError] = useState<string | null>(null);
@@ -250,10 +371,12 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
   const [dailyError, setDailyError] = useState<string | null>(null);
   const [weeklyError, setWeeklyError] = useState<string | null>(null);
   const [monthlyError, setMonthlyError] = useState<string | null>(null);
+  const [priceDistributionError, setPriceDistributionError] = useState<string | null>(null);
   const [isSnapshotLoading, setIsSnapshotLoading] = useState(false);
   const [isDailyLoading, setIsDailyLoading] = useState(false);
   const [isWeeklyLoading, setIsWeeklyLoading] = useState(false);
   const [isMonthlyLoading, setIsMonthlyLoading] = useState(false);
+  const [isPriceDistributionLoading, setIsPriceDistributionLoading] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const basicInfoRef = useRef<HTMLElement | null>(null);
 
@@ -367,6 +490,38 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
   }, [activeStockId, isRealtimeEnabled]);
 
   useEffect(() => {
+    if (!activeStockId) {
+      return;
+    }
+    let isCancelled = false;
+
+    setPriceDistribution(null);
+    setPriceDistributionError(null);
+    setIsPriceDistributionLoading(true);
+
+    void getStockPriceDistribution(activeStockId, priceDistributionDays)
+      .then((distribution) => {
+        if (!isCancelled) {
+          setPriceDistribution(distribution);
+        }
+      })
+      .catch((err) => {
+        if (!isCancelled) {
+          setPriceDistributionError(err instanceof Error ? err.message : "无法加载价格分布");
+        }
+      })
+      .finally(() => {
+        if (!isCancelled) {
+          setIsPriceDistributionLoading(false);
+        }
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [activeStockId, priceDistributionDays]);
+
+  useEffect(() => {
     localStorage.setItem(REALTIME_SNAPSHOT_STORAGE_KEY, String(isRealtimeEnabled));
   }, [isRealtimeEnabled]);
 
@@ -389,10 +544,11 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
     () =>
       activeListStock ??
       activeSnapshot?.stock ??
+      priceDistribution?.stock ??
       daily?.stock ??
       weekly?.stock ??
       monthly?.stock,
-    [activeListStock, activeSnapshot, daily, weekly, monthly]
+    [activeListStock, activeSnapshot, priceDistribution, daily, weekly, monthly]
   );
   const visibleStocks = isPickerExpanded ? stocks : stocks.slice(0, 8);
   const priceTone =
@@ -404,7 +560,7 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
 
   return (
     <>
-      <PageHeader title="股票详情" eyebrow="基础信息、日 K、周 K 与月 K" />
+      <PageHeader title="股票详情" eyebrow="基础信息、价格分布、日 K、周 K 与月 K" />
       <section className="stock-detail-layout">
         <section className="panel stock-picker">
           <div className="panel-title">
@@ -522,6 +678,14 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
           </section>
 
           <div className="kline-grid">
+            <PriceDistributionChart
+              distribution={priceDistribution}
+              currentPrice={activeSnapshot?.quote.price}
+              selectedDays={priceDistributionDays}
+              onSelectedDaysChange={setPriceDistributionDays}
+              isLoading={isPriceDistributionLoading}
+              error={priceDistributionError}
+            />
             <KlineChart
               title="过去六个月日 K 线"
               history={daily}

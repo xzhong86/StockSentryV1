@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 from time import perf_counter
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select
 
 from app.api.deps import get_current_user
@@ -24,6 +24,7 @@ from app.schemas.stocks import (
     StockListItem,
     StockLookupRequest,
     StockPortfolioItem,
+    StockPriceDistributionResponse,
     StockProfileRead,
     StockProfileUpdate,
     StockQuote,
@@ -31,6 +32,7 @@ from app.schemas.stocks import (
     StockSnapshotResponse,
     TradeRecordCreate,
     TradeRecordRead,
+    PriceDistributionBin,
     WatchlistProfileRead,
 )
 
@@ -451,6 +453,45 @@ def get_stock_history(
     )
 
 
+@router.get("/{stock_id}/price-distribution", response_model=StockPriceDistributionResponse)
+def get_stock_price_distribution(
+    stock_id: int,
+    days: int = Query(default=183, ge=30, le=3700),
+    bins: int = Query(default=100, ge=10, le=300),
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = _get_user_stock(session, stock_id, current_user.id)
+    today = date.today()
+    start_date = today - timedelta(days=days)
+    provider_result = provider_manager.call(
+        "get_daily_quotes",
+        stock.ts_code,
+        start_date=start_date,
+        end_date=today,
+    )
+    points = _normalize_kline_records(provider_result["data"])
+    holding = session.exec(
+        select(Holding).where(
+            (Holding.stock_id == stock.id)
+            & (Holding.user_id == current_user.id)
+        )
+    ).first()
+    average_cost = (
+        holding.average_cost
+        if holding is not None and holding.quantity > 0 and holding.average_cost > 0
+        else None
+    )
+    return _build_price_distribution_response(
+        stock=stock,
+        days=days,
+        bins=bins,
+        source=provider_result["source"],
+        points=points,
+        holding_average_cost=average_cost,
+    )
+
+
 @router.delete("/{stock_id}")
 def delete_stock(
     stock_id: int,
@@ -801,6 +842,100 @@ def _normalize_kline_records(records: list[dict[str, Any]]) -> list[KlinePoint]:
         )
 
     return sorted(points, key=lambda point: point.trade_date)
+
+
+def _build_price_distribution_response(
+    stock: Stock,
+    days: int,
+    bins: int,
+    source: str,
+    points: list[KlinePoint],
+    holding_average_cost: float | None,
+) -> StockPriceDistributionResponse:
+    valid_points = [
+        point
+        for point in points
+        if point.high is not None and point.low is not None and point.high >= point.low
+    ]
+    if not valid_points:
+        return StockPriceDistributionResponse(
+            stock=stock,
+            days=days,
+            bins=bins,
+            source=source,
+            trade_days=0,
+            holding_average_cost=holding_average_cost,
+            bins_data=[],
+        )
+
+    min_price = min(point.low for point in valid_points)
+    max_price = max(point.high for point in valid_points)
+    if min_price == max_price:
+        return StockPriceDistributionResponse(
+            stock=stock,
+            days=days,
+            bins=1,
+            source=source,
+            trade_days=len(valid_points),
+            min_price=min_price,
+            max_price=max_price,
+            bin_width=0,
+            holding_average_cost=holding_average_cost,
+            bins_data=[
+                PriceDistributionBin(
+                    index=0,
+                    price_start=min_price,
+                    price_end=max_price,
+                    price_mid=min_price,
+                    value=float(len(valid_points)),
+                    percent=100,
+                )
+            ],
+        )
+
+    bin_width = (max_price - min_price) / bins
+    values = [0.0 for _ in range(bins)]
+    for point in valid_points:
+        start_index = _price_to_bin_index(point.low, min_price, bin_width, bins)
+        end_index = _price_to_bin_index(point.high, min_price, bin_width, bins)
+        covered_count = end_index - start_index + 1
+        if covered_count <= 0:
+            continue
+        increment = 1 / covered_count
+        for index in range(start_index, end_index + 1):
+            values[index] += increment
+
+    total_value = sum(values)
+    bins_data = [
+        PriceDistributionBin(
+            index=index,
+            price_start=min_price + bin_width * index,
+            price_end=min_price + bin_width * (index + 1),
+            price_mid=min_price + bin_width * (index + 0.5),
+            value=value,
+            percent=(value / total_value * 100) if total_value > 0 else 0,
+        )
+        for index, value in enumerate(values)
+    ]
+
+    return StockPriceDistributionResponse(
+        stock=stock,
+        days=days,
+        bins=bins,
+        source=source,
+        trade_days=len(valid_points),
+        min_price=min_price,
+        max_price=max_price,
+        bin_width=bin_width,
+        holding_average_cost=holding_average_cost,
+        bins_data=bins_data,
+    )
+
+
+def _price_to_bin_index(price: float, min_price: float, bin_width: float, bins: int) -> int:
+    if bin_width <= 0:
+        return 0
+    return min(max(int((price - min_price) / bin_width), 0), bins - 1)
 
 
 def _find_existing_stock(session: Session, query: str, user_id: int) -> Stock | None:

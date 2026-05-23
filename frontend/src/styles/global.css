@@ -1768,6 +1768,33 @@ td span {
   height: 340px;
 }
 
+.price-distribution-header-tools {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.price-distribution-header-tools select {
+  min-height: 30px;
+  border: 1px solid #cfd8ce;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #26352d;
+  padding: 0 28px 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.price-distribution-header-tools span {
+  white-space: nowrap;
+}
+
+.price-distribution-chart {
+  height: 300px;
+}
+
 .chart-tooltip {
   display: grid;
   gap: 4px;
