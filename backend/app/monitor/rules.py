@@ -73,14 +73,14 @@ MONITOR_SCORE_POLICY: dict[str, Any] = {
             "low_bonus": 8,
         },
         MONITOR_MULTI_MONTH_NEW_LOW: {
-            "base": 20,
-            "month_multiplier": 10,
-            "month_cap": 60,
+            "base": 15,
+            "month_multiplier": 8,
+            "month_cap": 45,
             "attention_bonus": {"high": 12, "medium": 5, "low": 0},
         },
         MONITOR_NEAR_52_WEEK_EXTREME: {
-            "high": {"base": 20, "tier_anchor": 7, "tier_multiplier": 5, "warning_bonus": 8},
-            "low": {"base": 28, "tier_anchor": 7, "tier_multiplier": 6, "critical_bonus": 12, "warning_bonus": 6},
+            "high": {"base": 24, "tier_anchor": 7, "tier_multiplier": 7, "warning_bonus": 8},
+            "low": {"base": 32, "tier_anchor": 7, "tier_multiplier": 8, "critical_bonus": 12, "warning_bonus": 6},
         },
     },
     "focus_score": {

@@ -34,3 +34,4 @@
 - 监控页面： 前端的 MonitorPage 页面
 - 内置规则窗口： 监控页面 中的 弹出窗口 MonitorRulesDialog
 - 内置监控规则： 内置规则窗口 所展示的规则，也对应着前端页面的builtinRules。 后端则对应 monitor/rules.py 。
+- 监控系统： 泛指 监控规则、调度器（monitor/service.py）、监控页面 构成的子系统。
