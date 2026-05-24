@@ -3,7 +3,12 @@ from datetime import date
 import pytest
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app.api.stocks import _build_price_distribution_response, create_stock
+from app.api.stocks import (
+    _apply_stock_sw_industry,
+    _build_price_distribution_response,
+    _normalize_sw_industry_record,
+    create_stock,
+)
 from app.models import Stock, User, WatchlistItem
 from app.models.enums import Market
 from app.schemas.stocks import KlinePoint, StockCreate
@@ -137,3 +142,55 @@ def test_price_distribution_returns_average_cost_only_when_supplied():
     assert response.bins == 1
     assert response.holding_average_cost == 12.5
     assert response.bins_data[0].value == 1
+
+
+def test_normalize_sw_industry_record_maps_tushare_fields():
+    record = _normalize_sw_industry_record(
+        {
+            "ts_code": "000001.sz",
+            "l1_code": "801780.SI",
+            "l1_name": "银行",
+            "l2_code": "801782.SI",
+            "l2_name": "股份制银行",
+            "l3_code": "851911.SI",
+            "l3_name": "股份制银行",
+        }
+    )
+
+    assert record == {
+        "ts_code": "000001.SZ",
+        "sw_l1_code": "801780.SI",
+        "sw_l1_name": "银行",
+        "sw_l2_code": "801782.SI",
+        "sw_l2_name": "股份制银行",
+        "sw_l3_code": "851911.SI",
+        "sw_l3_name": "股份制银行",
+    }
+
+
+def test_apply_stock_sw_industry_updates_classification_fields():
+    stock = Stock(
+        id=1,
+        user_id=1,
+        ts_code="000001.SZ",
+        symbol="000001",
+        name="平安银行",
+        market=Market.SZSE,
+    )
+
+    changed = _apply_stock_sw_industry(
+        stock,
+        {
+            "sw_l1_code": "801780.SI",
+            "sw_l1_name": "银行",
+            "sw_l2_code": "801782.SI",
+            "sw_l2_name": "股份制银行",
+            "sw_l3_code": "851911.SI",
+            "sw_l3_name": "股份制银行",
+        },
+    )
+
+    assert changed is True
+    assert stock.sw_l1_name == "银行"
+    assert stock.sw_l2_name == "股份制银行"
+    assert stock.sw_l3_name == "股份制银行"

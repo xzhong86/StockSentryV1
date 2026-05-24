@@ -133,6 +133,7 @@ def refresh_stock_basic_info(
     provider_result = provider_manager.call("get_stock_basic")
     basic_index = _build_stock_basic_index(provider_result["data"])
     daily_basic_result = _fetch_daily_basic_index([stock.ts_code for stock in stocks])
+    sw_industry_result = _fetch_sw_industry_index([stock.ts_code for stock in stocks])
 
     updated = 0
     unchanged = 0
@@ -149,6 +150,9 @@ def refresh_stock_basic_info(
         daily_basic = daily_basic_result["index"].get(stock.ts_code)
         if daily_basic:
             changed = _apply_stock_fundamentals(stock, daily_basic) or changed
+        sw_industry = sw_industry_result["index"].get(stock.ts_code)
+        if sw_industry:
+            changed = _apply_stock_sw_industry(stock, sw_industry) or changed
         if changed:
             stock.updated_at = now
             session.add(stock)
@@ -160,12 +164,20 @@ def refresh_stock_basic_info(
         session.commit()
 
     return StockBasicInfoRefreshResponse(
-        source=_join_sources(provider_result["source"], daily_basic_result["source"]),
+        source=_join_sources(
+            provider_result["source"],
+            daily_basic_result["source"],
+            sw_industry_result["source"],
+        ),
         total=len(stocks),
         updated=updated,
         unchanged=unchanged,
         missing=missing,
-        errors=[*provider_result["errors"], *daily_basic_result["errors"]],
+        errors=[
+            *provider_result["errors"],
+            *daily_basic_result["errors"],
+            *sw_industry_result["errors"],
+        ],
     )
 
 
@@ -694,6 +706,12 @@ def _stock_to_candidate(stock: Stock, exists: bool) -> StockCandidate:
         name=stock.name,
         market=stock.market,
         industry=stock.industry,
+        sw_l1_code=stock.sw_l1_code,
+        sw_l1_name=stock.sw_l1_name,
+        sw_l2_code=stock.sw_l2_code,
+        sw_l2_name=stock.sw_l2_name,
+        sw_l3_code=stock.sw_l3_code,
+        sw_l3_name=stock.sw_l3_name,
         area=stock.area,
         list_date=stock.list_date,
         shares_outstanding=stock.shares_outstanding,
@@ -720,6 +738,12 @@ def _build_stock_list_item(
         name=stock.name,
         market=stock.market,
         industry=stock.industry,
+        sw_l1_code=stock.sw_l1_code,
+        sw_l1_name=stock.sw_l1_name,
+        sw_l2_code=stock.sw_l2_code,
+        sw_l2_name=stock.sw_l2_name,
+        sw_l3_code=stock.sw_l3_code,
+        sw_l3_name=stock.sw_l3_name,
         area=stock.area,
         list_date=stock.list_date,
         shares_outstanding=stock.shares_outstanding,
@@ -772,6 +796,12 @@ def _build_portfolio_item(
         name=stock.name,
         market=stock.market,
         industry=stock.industry,
+        sw_l1_code=stock.sw_l1_code,
+        sw_l1_name=stock.sw_l1_name,
+        sw_l2_code=stock.sw_l2_code,
+        sw_l2_name=stock.sw_l2_name,
+        sw_l3_code=stock.sw_l3_code,
+        sw_l3_name=stock.sw_l3_name,
         area=stock.area,
         list_date=stock.list_date,
         shares_outstanding=stock.shares_outstanding,
@@ -988,6 +1018,12 @@ def _normalize_stock_record(record: dict[str, Any]) -> dict[str, Any]:
         "name": name,
         "market": market,
         "industry": _clean_optional(record.get("industry") or record.get("行业")),
+        "sw_l1_code": _clean_optional(record.get("sw_l1_code") or record.get("l1_code")),
+        "sw_l1_name": _clean_optional(record.get("sw_l1_name") or record.get("l1_name")),
+        "sw_l2_code": _clean_optional(record.get("sw_l2_code") or record.get("l2_code")),
+        "sw_l2_name": _clean_optional(record.get("sw_l2_name") or record.get("l2_name")),
+        "sw_l3_code": _clean_optional(record.get("sw_l3_code") or record.get("l3_code")),
+        "sw_l3_name": _clean_optional(record.get("sw_l3_name") or record.get("l3_name")),
         "area": _clean_optional(record.get("area") or record.get("地区")),
         "list_date": _parse_date(record.get("list_date") or record.get("上市时间")),
         "is_active": True,
@@ -1009,7 +1045,19 @@ def _build_stock_basic_index(records: list[dict[str, Any]]) -> dict[str, dict[st
 def _apply_stock_basic_info(stock: Stock, basic: dict[str, Any]) -> bool:
     changed = False
 
-    for field in ("name", "symbol", "industry", "area", "list_date"):
+    for field in (
+        "name",
+        "symbol",
+        "industry",
+        "sw_l1_code",
+        "sw_l1_name",
+        "sw_l2_code",
+        "sw_l2_name",
+        "sw_l3_code",
+        "sw_l3_name",
+        "area",
+        "list_date",
+    ):
         value = basic.get(field)
         if value is not None and getattr(stock, field) != value:
             setattr(stock, field, value)
@@ -1020,6 +1068,57 @@ def _apply_stock_basic_info(stock: Stock, basic: dict[str, Any]) -> bool:
         stock.market = market
         changed = True
 
+    return changed
+
+
+def _fetch_sw_industry_index(ts_codes: list[str]) -> dict[str, Any]:
+    if not ts_codes:
+        return {"source": None, "index": {}, "errors": []}
+    try:
+        result = provider_manager.call("get_stock_industry_classification", ts_codes)
+    except Exception as exc:  # noqa: BLE001 - industry classification should not block refresh
+        return {
+            "source": None,
+            "index": {},
+            "errors": [{"source": "sw_industry", "error": str(exc)}],
+        }
+
+    index: dict[str, dict[str, Any]] = {}
+    for record in result["data"]:
+        sw_industry = _normalize_sw_industry_record(record)
+        ts_code = sw_industry.get("ts_code")
+        if ts_code:
+            index[ts_code] = sw_industry
+    return {"source": result["source"], "index": index, "errors": result["errors"]}
+
+
+def _normalize_sw_industry_record(record: dict[str, Any]) -> dict[str, Any]:
+    ts_code = _clean_optional(record.get("ts_code"))
+    return {
+        "ts_code": ts_code.upper() if ts_code else None,
+        "sw_l1_code": _clean_optional(record.get("sw_l1_code") or record.get("l1_code")),
+        "sw_l1_name": _clean_optional(record.get("sw_l1_name") or record.get("l1_name")),
+        "sw_l2_code": _clean_optional(record.get("sw_l2_code") or record.get("l2_code")),
+        "sw_l2_name": _clean_optional(record.get("sw_l2_name") or record.get("l2_name")),
+        "sw_l3_code": _clean_optional(record.get("sw_l3_code") or record.get("l3_code")),
+        "sw_l3_name": _clean_optional(record.get("sw_l3_name") or record.get("l3_name")),
+    }
+
+
+def _apply_stock_sw_industry(stock: Stock, sw_industry: dict[str, Any]) -> bool:
+    changed = False
+    for field in (
+        "sw_l1_code",
+        "sw_l1_name",
+        "sw_l2_code",
+        "sw_l2_name",
+        "sw_l3_code",
+        "sw_l3_name",
+    ):
+        value = sw_industry.get(field)
+        if value is not None and getattr(stock, field) != value:
+            setattr(stock, field, value)
+            changed = True
     return changed
 
 

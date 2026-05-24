@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./stocksentry.db"
     market_data_cache_path: str = "./data/persistent/market_data_cache.sqlite3"
     tushare_stock_basic_cache_path: str = "./data/persistent/tushare_stock_basic_cache.json"
+    tushare_sw_industry_cache_path: str = "./data/persistent/tushare_sw_industry_cache.json"
     tushare_stock_basic_cache_ttl_hours: int = 24
 
     provider_sources: str = "tushare,akshare"

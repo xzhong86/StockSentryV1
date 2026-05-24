@@ -16,6 +16,12 @@ class StockCandidate(SQLModel):
     name: str
     market: Market
     industry: str | None = None
+    sw_l1_code: str | None = None
+    sw_l1_name: str | None = None
+    sw_l2_code: str | None = None
+    sw_l2_name: str | None = None
+    sw_l3_code: str | None = None
+    sw_l3_name: str | None = None
     area: str | None = None
     list_date: date | None = None
     shares_outstanding: float | None = None
@@ -36,6 +42,12 @@ class StockCreate(SQLModel):
     name: str
     market: Market
     industry: str | None = None
+    sw_l1_code: str | None = None
+    sw_l1_name: str | None = None
+    sw_l2_code: str | None = None
+    sw_l2_name: str | None = None
+    sw_l3_code: str | None = None
+    sw_l3_name: str | None = None
     area: str | None = None
     list_date: date | None = None
     shares_outstanding: float | None = None
@@ -56,6 +68,12 @@ class StockRead(SQLModel):
     name: str
     market: Market
     industry: str | None = None
+    sw_l1_code: str | None = None
+    sw_l1_name: str | None = None
+    sw_l2_code: str | None = None
+    sw_l2_name: str | None = None
+    sw_l3_code: str | None = None
+    sw_l3_name: str | None = None
     area: str | None = None
     list_date: date | None = None
     shares_outstanding: float | None = None

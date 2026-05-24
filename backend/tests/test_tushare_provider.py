@@ -4,7 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.providers.tushare_provider import DAILY_BASIC_FIELDS, STOCK_BASIC_FIELDS, TushareProvider
+from app.providers.tushare_provider import (
+    DAILY_BASIC_FIELDS,
+    STOCK_BASIC_FIELDS,
+    SW_INDUSTRY_FIELDS,
+    TushareProvider,
+)
 
 
 def _provider_with_cache(path, ttl_hours=24):
@@ -12,6 +17,7 @@ def _provider_with_cache(path, ttl_hours=24):
     provider._settings = SimpleNamespace(
         tushare_token="token",
         tushare_stock_basic_cache_path=str(path),
+        tushare_sw_industry_cache_path=str(path.with_name("sw_industry.json")),
         tushare_stock_basic_cache_ttl_hours=ttl_hours,
         tushare_rt_k_enabled=False,
     )
@@ -86,6 +92,75 @@ def test_daily_basic_requests_core_snapshot_fields():
         "total_mv",
     }:
         assert field in DAILY_BASIC_FIELDS
+
+
+def test_sw_industry_requests_classification_fields():
+    for field in {
+        "l1_code",
+        "l1_name",
+        "l2_code",
+        "l2_name",
+        "l3_code",
+        "l3_name",
+        "ts_code",
+    }:
+        assert field in SW_INDUSTRY_FIELDS
+
+
+def test_sw_industry_uses_fresh_cache_for_all_requested_codes(tmp_path):
+    cache_path = tmp_path / "sw_industry.json"
+    _write_cache(
+        cache_path,
+        datetime.now(UTC),
+        [
+            {
+                "ts_code": "000001.SZ",
+                "l1_name": "银行",
+                "l2_name": "股份制银行",
+                "l3_name": "股份制银行",
+            }
+        ],
+    )
+    provider = _provider_with_cache(tmp_path / "stock_basic.json")
+    provider._settings.tushare_sw_industry_cache_path = str(cache_path)
+
+    def fail_api_call(_ts_codes):
+        raise AssertionError("fresh cache should avoid index_member_all API call")
+
+    provider._fetch_sw_industry_from_api = fail_api_call
+
+    assert provider.get_stock_industry_classification(["000001.SZ"]) == [
+        {
+            "ts_code": "000001.SZ",
+            "l1_name": "银行",
+            "l2_name": "股份制银行",
+            "l3_name": "股份制银行",
+        }
+    ]
+
+
+def test_sw_industry_fetches_missing_codes_and_merges_cache(tmp_path):
+    cache_path = tmp_path / "sw_industry.json"
+    _write_cache(
+        cache_path,
+        datetime.now(UTC),
+        [{"ts_code": "000001.SZ", "l1_name": "银行"}],
+    )
+    provider = _provider_with_cache(tmp_path / "stock_basic.json")
+    provider._settings.tushare_sw_industry_cache_path = str(cache_path)
+    requested_codes = []
+
+    def fetch_api_call(ts_codes):
+        requested_codes.extend(ts_codes)
+        return [{"ts_code": "000002.SZ", "l1_name": "房地产"}]
+
+    provider._fetch_sw_industry_from_api = fetch_api_call
+
+    assert provider.get_stock_industry_classification(["000001.SZ", "000002.SZ"]) == [
+        {"ts_code": "000001.SZ", "l1_name": "银行"},
+        {"ts_code": "000002.SZ", "l1_name": "房地产"},
+    ]
+    assert requested_codes == ["000002.SZ"]
 
 
 def test_realtime_quotes_is_disabled_without_rt_k_permission(tmp_path, monkeypatch):

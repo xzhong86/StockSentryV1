@@ -65,6 +65,12 @@
 | `name` | 股票名称 |
 | `market` | 市场，见 `Market` |
 | `industry` | 所属行业 |
+| `sw_l1_code` | 申万一级行业代码 |
+| `sw_l1_name` | 申万一级行业名称 |
+| `sw_l2_code` | 申万二级行业代码 |
+| `sw_l2_name` | 申万二级行业名称 |
+| `sw_l3_code` | 申万三级行业代码 |
+| `sw_l3_name` | 申万三级行业名称 |
 | `area` | 所属地区 |
 | `list_date` | 上市日期 |
 | `shares_outstanding` | 流通股本或相关股本指标 |

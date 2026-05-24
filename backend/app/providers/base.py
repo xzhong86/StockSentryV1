@@ -34,6 +34,9 @@ class MarketDataProvider(ABC):
     ) -> list[dict[str, Any]]:
         raise NotImplementedError
 
+    def get_stock_industry_classification(self, ts_codes: list[str]) -> list[dict[str, Any]]:
+        raise NotImplementedError
+
     def get_trade_calendar(self, start_date: date, end_date: date) -> list[dict[str, Any]]:
         raise NotImplementedError
 

@@ -126,6 +126,11 @@ function joinPair(primary: string, secondary: string) {
   return `${primary} / ${secondary}`;
 }
 
+function formatSwIndustry(stock?: Stock | null) {
+  const parts = [stock?.sw_l1_name, stock?.sw_l2_name, stock?.sw_l3_name].filter(Boolean);
+  return parts.length > 0 ? parts.join(" / ") : "-";
+}
+
 function MetricItem({
   label,
   value,
@@ -557,6 +562,7 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
       : activeSnapshot.quote.change_percent >= 0
         ? "up"
         : "down";
+  const swIndustry = formatSwIndustry(stock);
 
   return (
     <>
@@ -665,8 +671,14 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
                     label="营收 TTM（净利润 TTM）"
                     value={`${formatMarketValue(stock.revenue_ttm)}（${formatMarketValue(stock.net_income_ttm)}）`}
                   />
-                  <MetricItem label="每股收益 TTM" value={formatNumber(stock.eps_ttm)} />
-                  <MetricItem label="每股净资产" value={formatNumber(stock.book_value_per_share)} />
+                  <MetricItem label="申万行业" value={swIndustry} />
+                  <MetricItem
+                    label="每股收益 TTM / 每股净资产"
+                    value={joinPair(
+                      formatNumber(stock.eps_ttm),
+                      formatNumber(stock.book_value_per_share)
+                    )}
+                  />
                   <MetricItem label="基本面更新" value={formatDate(stock.fundamentals_updated_at)} />
                 </dl>
               </div>

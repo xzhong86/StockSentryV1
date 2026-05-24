@@ -5,6 +5,12 @@ export type Stock = {
   name: string;
   market: "SSE" | "SZSE" | "BSE";
   industry?: string | null;
+  sw_l1_code?: string | null;
+  sw_l1_name?: string | null;
+  sw_l2_code?: string | null;
+  sw_l2_name?: string | null;
+  sw_l3_code?: string | null;
+  sw_l3_name?: string | null;
   area?: string | null;
   list_date?: string | null;
   shares_outstanding?: number | null;

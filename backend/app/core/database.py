@@ -46,6 +46,12 @@ def _apply_sqlite_compat_migrations() -> None:
                 connection.execute(text(f"ALTER TABLE {table_name} ADD COLUMN user_id INTEGER"))
             if table_name == "stock":
                 stock_columns = {
+                    "sw_l1_code": "VARCHAR",
+                    "sw_l1_name": "VARCHAR",
+                    "sw_l2_code": "VARCHAR",
+                    "sw_l2_name": "VARCHAR",
+                    "sw_l3_code": "VARCHAR",
+                    "sw_l3_name": "VARCHAR",
                     "shares_outstanding": "FLOAT",
                     "eps_ttm": "FLOAT",
                     "revenue_ttm": "FLOAT",
