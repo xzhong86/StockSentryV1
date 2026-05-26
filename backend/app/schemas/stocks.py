@@ -219,6 +219,7 @@ class WatchlistProfileRead(SQLModel):
     id: int | None = None
     attention_level: str = "medium"
     focus_type: str | None = None
+    price_anchor: float | None = None
     reason: str | None = None
     tags: list[str] = Field(default_factory=list)
     note: str | None = None
@@ -289,6 +290,7 @@ class StockProfileRead(SQLModel):
 class StockProfileUpdate(SQLModel):
     attention_level: str = "medium"
     focus_type: str | None = None
+    price_anchor: float | None = None
     reason: str | None = None
     tags: list[str] = Field(default_factory=list)
     note: str | None = None

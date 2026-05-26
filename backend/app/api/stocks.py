@@ -256,6 +256,7 @@ def update_stock_profile(
 
     watchlist.attention_level = _parse_attention_level(payload.attention_level)
     watchlist.focus_type = _clean_optional_text(payload.focus_type)
+    watchlist.price_anchor = payload.price_anchor if payload.price_anchor and payload.price_anchor > 0 else None
     watchlist.reason = _clean_optional_text(payload.reason)
     watchlist.tags = [_normalize_tag(tag) for tag in payload.tags if _normalize_tag(tag)]
     watchlist.note = _clean_optional_text(payload.note)
@@ -614,6 +615,7 @@ def _build_watchlist_profile(item: WatchlistItem) -> WatchlistProfileRead:
         id=item.id,
         attention_level=item.attention_level.value,
         focus_type=item.focus_type,
+        price_anchor=item.price_anchor,
         reason=item.reason,
         tags=item.tags,
         note=item.note,

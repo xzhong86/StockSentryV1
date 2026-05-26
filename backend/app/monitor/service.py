@@ -18,6 +18,7 @@ from app.monitor.rules import (
     AlertQuote,
     KlinePoint,
     MonitorCandidate,
+    StockMonitorFeatures,
     _build_features,
     _evaluate_consecutive_move,
     _evaluate_holding,
@@ -149,7 +150,16 @@ class MonitorService:
             for event in created_events:
                 self.session.refresh(event)
 
-        focus_items = self._refresh_focus_items(user_id, run.id, stocks, candidates, settings, holdings, watch_items)
+        focus_items = self._refresh_focus_items(
+            user_id,
+            run.id,
+            stocks,
+            candidates,
+            settings,
+            holdings,
+            watch_items,
+            features_by_stock,
+        )
         focus_count = sum(1 for item in focus_items if item.raw_context.get("is_focus") is True)
         if created_events and send_notifications:
             await self._send_bark_notifications(_focus_alert_events(created_events, focus_items))
@@ -195,6 +205,7 @@ class MonitorService:
         settings: dict[str, Any],
         holdings: list[Holding] | None = None,
         watch_items: list[WatchlistItem] | None = None,
+        features_by_stock: dict[int, StockMonitorFeatures] | None = None,
     ) -> list[MonitorFocus]:
         threshold = float(settings["focus_score_threshold"])
         holding_stock_ids = {holding.stock_id for holding in holdings or []}
@@ -212,8 +223,21 @@ class MonitorService:
         focus_items: list[MonitorFocus] = []
         for stock_id, stock_candidates in grouped.items():
             multiplier_context = _focus_multiplier_context(settings, stock_id, holding_stock_ids, watch_item_by_stock_id)
-            score_breakdown = _focus_score_breakdown(stock_candidates, multiplier_context["multiplier"])
-            score = _focus_score(stock_candidates, multiplier_context["multiplier"]) if stock_candidates else 0
+            anchor_context = _price_anchor_multiplier_context(
+                settings,
+                watch_item_by_stock_id.get(stock_id),
+                (features_by_stock or {}).get(stock_id),
+            )
+            score_breakdown = _focus_score_breakdown(
+                stock_candidates,
+                multiplier_context["multiplier"],
+                anchor_context["multiplier"],
+            )
+            score = (
+                _focus_score(stock_candidates, multiplier_context["multiplier"], anchor_context["multiplier"])
+                if stock_candidates
+                else 0
+            )
             is_focus = score >= threshold
             focus = MonitorFocus(
                 user_id=user_id,
@@ -232,6 +256,7 @@ class MonitorService:
                     "max_event_score": max((candidate.score for candidate in stock_candidates), default=0),
                     "score_breakdown": score_breakdown,
                     "score_multiplier": multiplier_context,
+                    "price_anchor_multiplier": anchor_context,
                     "events": [
                         {
                             "monitor_type": candidate.monitor_type,
@@ -388,6 +413,20 @@ def _merge_settings(setting: MonitorSetting) -> dict[str, Any]:
         **DEFAULT_MONITOR_SETTINGS["focus_score_multipliers"],
         **(settings.get("focus_score_multipliers") if isinstance(settings.get("focus_score_multipliers"), dict) else {}),
     }
+    settings["price_anchor_offsets"] = _numeric_list(
+        settings.get("price_anchor_offsets"),
+        DEFAULT_MONITOR_SETTINGS["price_anchor_offsets"],
+        expected_length=6,
+    )
+    settings["price_anchor_multipliers"] = _numeric_list(
+        settings.get("price_anchor_multipliers"),
+        DEFAULT_MONITOR_SETTINGS["price_anchor_multipliers"],
+        expected_length=7,
+    )
+    settings["price_anchor_default_multiplier"] = _setting_float(
+        settings.get("price_anchor_default_multiplier"),
+        DEFAULT_MONITOR_SETTINGS["price_anchor_default_multiplier"],
+    )
     settings["multi_month_new_low_windows"] = _multi_month_new_low_months(settings.get("multi_month_new_low_windows"))
     settings["near_52_week_extreme_thresholds"] = _near_52_week_thresholds(
         settings.get("near_52_week_extreme_thresholds")
@@ -417,6 +456,95 @@ def _focus_multiplier_context(
     except (TypeError, ValueError):
         multiplier = float(DEFAULT_MONITOR_SETTINGS["focus_score_multipliers"].get(key, 1))
     return {"key": key, "label": label, "multiplier": multiplier}
+
+
+def _price_anchor_multiplier_context(
+    settings: dict[str, Any],
+    watch_item: WatchlistItem | None,
+    features: StockMonitorFeatures | None,
+) -> dict[str, Any]:
+    anchor = watch_item.price_anchor if watch_item is not None else None
+    current_price = features.current_price if features is not None else None
+    default_multiplier = _setting_float(
+        settings.get("price_anchor_default_multiplier"),
+        DEFAULT_MONITOR_SETTINGS["price_anchor_default_multiplier"],
+    )
+    if anchor is None or anchor <= 0:
+        return {
+            "key": "default",
+            "label": "未设置锚点",
+            "multiplier": default_multiplier,
+            "price_anchor": anchor,
+            "current_price": current_price,
+            "boundary": None,
+        }
+    if current_price is None or current_price <= 0:
+        return {
+            "key": "default",
+            "label": "当前价不可用",
+            "multiplier": default_multiplier,
+            "price_anchor": anchor,
+            "current_price": current_price,
+            "boundary": None,
+        }
+
+    offsets = _numeric_list(
+        settings.get("price_anchor_offsets"),
+        DEFAULT_MONITOR_SETTINGS["price_anchor_offsets"],
+        expected_length=6,
+    )
+    multipliers = _numeric_list(
+        settings.get("price_anchor_multipliers"),
+        DEFAULT_MONITOR_SETTINGS["price_anchor_multipliers"],
+        expected_length=7,
+    )
+    previous_boundary: float | None = None
+    for index, offset in enumerate(offsets):
+        boundary = anchor * (1 + offset)
+        if current_price <= boundary:
+            return {
+                "key": f"anchor_range_{index}",
+                "label": _price_anchor_range_label(anchor, previous_boundary, boundary),
+                "multiplier": multipliers[index],
+                "price_anchor": anchor,
+                "current_price": current_price,
+                "boundary": round(boundary, 4),
+            }
+        previous_boundary = boundary
+    return {
+        "key": f"anchor_range_{len(offsets)}",
+        "label": _price_anchor_range_label(anchor, previous_boundary, None),
+        "multiplier": multipliers[-1],
+        "price_anchor": anchor,
+        "current_price": current_price,
+        "boundary": None,
+    }
+
+
+def _price_anchor_range_label(anchor: float, lower: float | None, upper: float | None) -> str:
+    if lower is None and upper is not None:
+        return f"当前价 <= 锚点价 {anchor:.2f} 的 {upper / anchor:.0%}"
+    if lower is not None and upper is not None:
+        return f"{lower:.2f} < 当前价 <= {upper:.2f}"
+    if lower is not None:
+        return f"当前价 > {lower:.2f}"
+    return "锚点默认区间"
+
+
+def _numeric_list(value: Any, fallback: Any, expected_length: int) -> list[float]:
+    if not isinstance(value, list) or len(value) != expected_length:
+        value = fallback
+    try:
+        return [float(item) for item in value]
+    except (TypeError, ValueError):
+        return [float(item) for item in fallback]
+
+
+def _setting_float(value: Any, fallback: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float(fallback)
 
 
 def _join_sources(*sources: str | None) -> str:

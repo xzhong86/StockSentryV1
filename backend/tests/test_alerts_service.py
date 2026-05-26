@@ -280,10 +280,13 @@ def test_refresh_focus_items_applies_holding_score_multiplier(tmp_path):
             watch_items=[],
         )
 
-    assert items[0].score == 58
+    assert items[0].score == 40.6
     assert items[0].raw_context["score_multiplier"]["key"] == "holding"
+    assert items[0].raw_context["price_anchor_multiplier"]["key"] == "default"
+    assert items[0].raw_context["price_anchor_multiplier"]["multiplier"] == 0.7
     assert items[0].raw_context["score_breakdown"]["raw_score"] == 58
     assert items[0].raw_context["score_breakdown"]["attention_multiplier"] == 1.0
+    assert items[0].raw_context["score_breakdown"]["price_anchor_multiplier"] == 0.7
 
 
 def test_refresh_focus_items_applies_attention_level_score_multiplier(tmp_path):
@@ -306,11 +309,112 @@ def test_refresh_focus_items_applies_attention_level_score_multiplier(tmp_path):
             watch_items=[item],
         )
 
-    assert items[0].score == 52.2
+    assert items[0].score == 36.54
     assert items[0].raw_context["is_focus"] is False
     assert items[0].raw_context["score_multiplier"]["key"] == "high"
     assert items[0].raw_context["score_breakdown"]["raw_score"] == 58
-    assert items[0].raw_context["score_breakdown"]["adjusted_score"] == 52.2
+    assert items[0].raw_context["score_breakdown"]["adjusted_score"] == 36.54
+
+
+def test_refresh_focus_items_applies_price_anchor_multiplier(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'monitor.sqlite3'}")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        stock = Stock(user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
+        session.add(stock)
+        session.commit()
+        session.refresh(stock)
+        item = WatchlistItem(user_id=1, stock_id=stock.id, attention_level=AttentionLevel.MEDIUM, price_anchor=10)
+        features = StockMonitorFeatures(stock=stock, quote=AlertQuote(price=10.5), history=[], current_price=10.5)
+
+        items = MonitorService(session)._refresh_focus_items(
+            user_id=1,
+            run_id=1,
+            stocks=[stock],
+            candidates=[_candidate_for_stock(stock, score=50)],
+            settings={"focus_score_threshold": 55, "focus_score_multipliers": {"medium": 1.0}},
+            holdings=[],
+            watch_items=[item],
+            features_by_stock={stock.id: features},
+        )
+
+    assert items[0].score == 52.2
+    assert items[0].raw_context["price_anchor_multiplier"]["key"] == "anchor_range_2"
+    assert items[0].raw_context["price_anchor_multiplier"]["multiplier"] == 0.9
+    assert items[0].raw_context["score_breakdown"]["combined_multiplier"] == 0.9
+
+
+def test_refresh_focus_items_price_anchor_boundaries_are_left_open_right_closed(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'monitor.sqlite3'}")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        stock = Stock(user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
+        session.add(stock)
+        session.commit()
+        session.refresh(stock)
+        item = WatchlistItem(user_id=1, stock_id=stock.id, attention_level=AttentionLevel.MEDIUM, price_anchor=10)
+
+        at_anchor = MonitorService(session)._refresh_focus_items(
+            user_id=1,
+            run_id=1,
+            stocks=[stock],
+            candidates=[_candidate_for_stock(stock, score=50)],
+            settings={"focus_score_threshold": 55, "focus_score_multipliers": {"medium": 1.0}},
+            holdings=[],
+            watch_items=[item],
+            features_by_stock={
+                stock.id: StockMonitorFeatures(stock=stock, quote=AlertQuote(price=10), history=[], current_price=10)
+            },
+        )[0]
+        above_anchor = MonitorService(session)._refresh_focus_items(
+            user_id=1,
+            run_id=1,
+            stocks=[stock],
+            candidates=[_candidate_for_stock(stock, score=50)],
+            settings={"focus_score_threshold": 55, "focus_score_multipliers": {"medium": 1.0}},
+            holdings=[],
+            watch_items=[item],
+            features_by_stock={
+                stock.id: StockMonitorFeatures(stock=stock, quote=AlertQuote(price=10.01), history=[], current_price=10.01)
+            },
+        )[0]
+
+    assert at_anchor.raw_context["price_anchor_multiplier"]["key"] == "anchor_range_1"
+    assert at_anchor.raw_context["price_anchor_multiplier"]["multiplier"] == 1.0
+    assert above_anchor.raw_context["price_anchor_multiplier"]["key"] == "anchor_range_2"
+    assert above_anchor.raw_context["price_anchor_multiplier"]["multiplier"] == 0.9
+
+
+def test_refresh_focus_items_uses_configured_default_price_anchor_multiplier(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'monitor.sqlite3'}")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        stock = Stock(user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
+        session.add(stock)
+        session.commit()
+        session.refresh(stock)
+        item = WatchlistItem(user_id=1, stock_id=stock.id, attention_level=AttentionLevel.MEDIUM)
+
+        items = MonitorService(session)._refresh_focus_items(
+            user_id=1,
+            run_id=1,
+            stocks=[stock],
+            candidates=[_candidate_for_stock(stock, score=50)],
+            settings={
+                "focus_score_threshold": 55,
+                "focus_score_multipliers": {"medium": 1.0},
+                "price_anchor_default_multiplier": 0.6,
+            },
+            holdings=[],
+            watch_items=[item],
+            features_by_stock={
+                stock.id: StockMonitorFeatures(stock=stock, quote=AlertQuote(price=10), history=[], current_price=10)
+            },
+        )
+
+    assert items[0].score == 34.8
+    assert items[0].raw_context["price_anchor_multiplier"]["key"] == "default"
+    assert items[0].raw_context["price_anchor_multiplier"]["multiplier"] == 0.6
 
 
 def test_focus_alert_events_only_returns_focus_stock_events():

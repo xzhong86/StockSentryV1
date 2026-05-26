@@ -69,6 +69,7 @@ def _apply_sqlite_compat_migrations() -> None:
             if table_name == "watchlistitem":
                 watchlist_columns = {
                     "focus_type": "VARCHAR",
+                    "price_anchor": "FLOAT",
                     "analysis_report": "VARCHAR",
                 }
                 for column_name, column_type in watchlist_columns.items():

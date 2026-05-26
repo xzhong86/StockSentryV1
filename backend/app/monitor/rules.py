@@ -34,6 +34,9 @@ DEFAULT_MONITOR_SETTINGS: dict[str, Any] = {
     "near_52_week_extreme_thresholds": [3, 5, 7],
     "history_lookback_days": 370,
     "ai_summary_enabled": False,
+    "price_anchor_offsets": [-0.1, 0, 0.05, 0.1, 0.2, 0.5],
+    "price_anchor_multipliers": [1.2, 1.0, 0.9, 0.8, 0.7, 0.5, 0.3],
+    "price_anchor_default_multiplier": 0.7,
     "focus_score_multipliers": {
         TARGET_GROUP_HOLDING: 1.0,
         "high": 0.9,
@@ -420,11 +423,19 @@ def _target_stock_ids(
     return selected
 
 
-def _focus_score(candidates: list[MonitorCandidate], multiplier: float = 1.0) -> float:
-    return _focus_score_breakdown(candidates, multiplier)["total"]
+def _focus_score(
+    candidates: list[MonitorCandidate],
+    multiplier: float = 1.0,
+    price_anchor_multiplier: float = 1.0,
+) -> float:
+    return _focus_score_breakdown(candidates, multiplier, price_anchor_multiplier)["total"]
 
 
-def _focus_score_breakdown(candidates: list[MonitorCandidate], multiplier: float = 1.0) -> dict[str, Any]:
+def _focus_score_breakdown(
+    candidates: list[MonitorCandidate],
+    multiplier: float = 1.0,
+    price_anchor_multiplier: float = 1.0,
+) -> dict[str, Any]:
     policy = MONITOR_SCORE_POLICY["focus_score"]
     max_score = max((candidate.score for candidate in candidates), default=0)
     event_count_bonus = min(
@@ -438,7 +449,8 @@ def _focus_score_breakdown(candidates: list[MonitorCandidate], multiplier: float
         candidate.severity == AlertSeverity.WARNING for candidate in candidates
     ) else 0
     raw_score = max_score + event_count_bonus + critical_bonus + warning_bonus
-    adjusted_score = raw_score * multiplier
+    combined_multiplier = multiplier * price_anchor_multiplier
+    adjusted_score = raw_score * combined_multiplier
     total = round(min(adjusted_score, float(policy["score_cap"])), 2)
     return {
         "max_event_score": round(max_score, 2),
@@ -448,6 +460,8 @@ def _focus_score_breakdown(candidates: list[MonitorCandidate], multiplier: float
         "warning_bonus": round(warning_bonus, 2),
         "raw_score": round(raw_score, 2),
         "attention_multiplier": round(multiplier, 4),
+        "price_anchor_multiplier": round(price_anchor_multiplier, 4),
+        "combined_multiplier": round(combined_multiplier, 4),
         "adjusted_score": round(adjusted_score, 2),
         "cap": policy["score_cap"],
         "total": total,

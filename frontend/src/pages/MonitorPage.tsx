@@ -79,6 +79,9 @@ const parameterLabels: Record<string, string> = {
   history_lookback_days: "历史行情回看",
   ai_summary_enabled: "AI 整合摘要",
   focus_score_multipliers: "关注级别分数因子",
+  price_anchor_offsets: "锚点价格区间",
+  price_anchor_multipliers: "锚点区间关注因子",
+  price_anchor_default_multiplier: "未设置锚点默认因子",
   rule_target_groups: "规则适用股票组"
 };
 
@@ -86,6 +89,9 @@ const globalParameterKeys = [
   "cooldown_minutes",
   "history_lookback_days",
   "focus_score_multipliers",
+  "price_anchor_offsets",
+  "price_anchor_multipliers",
+  "price_anchor_default_multiplier",
   "ai_summary_enabled"
 ];
 
@@ -117,7 +123,8 @@ const focusScoreFormula = [
   "接近52周高低位按3%、5%、7%档位提高分数，越接近极值分数越高。",
   "同一股票多条触发会叠加数量加分，每条 8 分，最多 30 分。",
   "出现 Warning 加 6 分，出现 Critical 加 12 分。",
-  "聚合后按股票身份乘以关注因子：持仓 1.0，高关注 0.9，中关注 0.7，低关注 0.6。",
+  "聚合后按股票身份乘以关注因子：持仓 1.0，高关注 0.9，中关注 0.7，低关注 0.5。",
+  "再按价格锚点区间乘以锚点区间关注因子；未设置锚点或当前价不可用时使用默认因子。",
   "最终分数封顶 100，达到重点关注分数线后进入监控页列表。"
 ];
 
@@ -357,6 +364,7 @@ type MonitorScoreDialogProps = {
 function MonitorScoreDialog({ item, onClose }: MonitorScoreDialogProps) {
   const scoreBreakdown = getMonitorScoreBreakdown(item);
   const multiplier = getMonitorScoreMultiplier(item);
+  const priceAnchorMultiplier = getPriceAnchorMultiplier(item);
   const events = getMonitorRuleEvents(item);
   return (
     <div className="dialog-backdrop" role="presentation">
@@ -385,6 +393,14 @@ function MonitorScoreDialog({ item, onClose }: MonitorScoreDialogProps) {
               <strong>{multiplier ? `${multiplier.label} x ${multiplier.multiplier.toFixed(2)}` : "-"}</strong>
             </div>
             <div>
+              <span>锚点因子</span>
+              <strong>
+                {priceAnchorMultiplier
+                  ? `${priceAnchorMultiplier.label} x ${priceAnchorMultiplier.multiplier.toFixed(2)}`
+                  : "-"}
+              </strong>
+            </div>
+            <div>
               <span>重点关注线</span>
               <strong>{formatScoreNumber(scoreBreakdown?.threshold)}</strong>
             </div>
@@ -404,7 +420,17 @@ function MonitorScoreDialog({ item, onClose }: MonitorScoreDialogProps) {
                 <span>原始分</span>
                 <strong>{formatScoreNumber(scoreBreakdown.rawScore)}</strong>
                 <span>乘以关注因子</span>
+                <strong>{formatScoreNumber(scoreBreakdown.attentionAdjustedScore)}</strong>
+                <span>乘以锚点因子</span>
                 <strong>{formatScoreNumber(scoreBreakdown.adjustedScore)}</strong>
+                {priceAnchorMultiplier ? (
+                  <>
+                    <span>价格锚点</span>
+                    <strong>{formatScoreNumber(priceAnchorMultiplier.priceAnchor)}</strong>
+                    <span>当前价格</span>
+                    <strong>{formatScoreNumber(priceAnchorMultiplier.currentPrice)}</strong>
+                  </>
+                ) : null}
               </div>
             </section>
           ) : null}
@@ -753,6 +779,9 @@ type MonitorFocusScoreBreakdown = {
   criticalBonus?: number;
   warningBonus?: number;
   rawScore?: number;
+  attentionMultiplier?: number;
+  priceAnchorMultiplier?: number;
+  attentionAdjustedScore?: number;
   adjustedScore?: number;
   threshold?: number;
 };
@@ -804,18 +833,41 @@ function getMonitorScoreMultiplier(item: MonitorFocus) {
   };
 }
 
+function getPriceAnchorMultiplier(item: MonitorFocus) {
+  const raw = item.raw_context.price_anchor_multiplier;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const record = raw as Record<string, unknown>;
+  if (typeof record.multiplier !== "number") {
+    return null;
+  }
+  return {
+    label: typeof record.label === "string" ? record.label : "锚点因子",
+    multiplier: record.multiplier,
+    priceAnchor: toOptionalNumber(record.price_anchor),
+    currentPrice: toOptionalNumber(record.current_price)
+  };
+}
+
 function getMonitorScoreBreakdown(item: MonitorFocus): MonitorFocusScoreBreakdown | null {
   const raw = item.raw_context.score_breakdown;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
   }
   const record = raw as Record<string, unknown>;
+  const rawScore = toOptionalNumber(record.raw_score);
+  const attentionMultiplier = toOptionalNumber(record.attention_multiplier);
   return {
     maxEventScore: toOptionalNumber(record.max_event_score),
     eventCountBonus: toOptionalNumber(record.event_count_bonus),
     criticalBonus: toOptionalNumber(record.critical_bonus),
     warningBonus: toOptionalNumber(record.warning_bonus),
-    rawScore: toOptionalNumber(record.raw_score),
+    rawScore,
+    attentionMultiplier,
+    priceAnchorMultiplier: toOptionalNumber(record.price_anchor_multiplier),
+    attentionAdjustedScore:
+      rawScore !== undefined && attentionMultiplier !== undefined ? rawScore * attentionMultiplier : undefined,
     adjustedScore: toOptionalNumber(record.adjusted_score),
     threshold: toOptionalNumber(item.raw_context.focus_score_threshold)
   };
@@ -888,6 +940,12 @@ function formatSettingValue(key: string, value: unknown) {
     ]
       .map(([factorKey, label]) => `${label} ${typeof record[factorKey] === "number" ? record[factorKey] : "-"}`)
       .join(" / ");
+  }
+  if (key === "price_anchor_offsets" && Array.isArray(value)) {
+    return value.map((item) => `${Number(item) >= 0 ? "+" : ""}${item}`).join(" / ");
+  }
+  if (key === "price_anchor_multipliers" && Array.isArray(value)) {
+    return value.map((item) => `${item}x`).join(" / ");
   }
   if (Array.isArray(value)) {
     const unit = key === "multi_month_new_low_windows" ? "个月" : key === "near_52_week_extreme_thresholds" ? "%" : "日";

@@ -173,6 +173,7 @@ export type WatchlistProfile = {
   id?: number | null;
   attention_level: "low" | "medium" | "high";
   focus_type?: string | null;
+  price_anchor?: number | null;
   reason?: string | null;
   tags: string[];
   note?: string | null;
@@ -249,6 +250,7 @@ export type StockProfile = {
 export type StockProfileUpdate = {
   attention_level: "low" | "medium" | "high";
   focus_type?: string | null;
+  price_anchor?: number | null;
   reason?: string | null;
   tags: string[];
   note?: string | null;

@@ -2113,6 +2113,37 @@ textarea {
   gap: 12px;
 }
 
+.watchlist-profile-grid {
+  display: grid;
+  grid-template-columns: 0.8fr 0.7fr 1.2fr 1.3fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.watchlist-profile-grid label,
+.watchlist-profile-grid .attention-field {
+  margin-top: 0;
+  min-width: 0;
+}
+
+.watchlist-profile-grid .attention-field {
+  width: max-content;
+}
+
+.watchlist-profile-grid .attention-field legend {
+  margin-bottom: 6px;
+}
+
+.watchlist-profile-grid .attention-options {
+  margin-top: 10;
+  width: 132px;
+}
+
+.watchlist-profile-grid input {
+  box-sizing: border-box;
+  width: 100%;
+}
+
 .holding-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }

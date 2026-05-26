@@ -234,6 +234,14 @@ def _merge_monitor_settings(settings: dict | None) -> dict:
         **DEFAULT_MONITOR_SETTINGS["focus_score_multipliers"],
         **(focus_score_multipliers if isinstance(focus_score_multipliers, dict) else {}),
     }
+    if not isinstance(merged.get("price_anchor_offsets"), list) or len(merged["price_anchor_offsets"]) != 6:
+        merged["price_anchor_offsets"] = DEFAULT_MONITOR_SETTINGS["price_anchor_offsets"]
+    if not isinstance(merged.get("price_anchor_multipliers"), list) or len(merged["price_anchor_multipliers"]) != 7:
+        merged["price_anchor_multipliers"] = DEFAULT_MONITOR_SETTINGS["price_anchor_multipliers"]
+    try:
+        merged["price_anchor_default_multiplier"] = float(merged.get("price_anchor_default_multiplier"))
+    except (TypeError, ValueError):
+        merged["price_anchor_default_multiplier"] = DEFAULT_MONITOR_SETTINGS["price_anchor_default_multiplier"]
     merged["multi_month_new_low_windows"] = _multi_month_new_low_months(merged.get("multi_month_new_low_windows"))
     merged["near_52_week_extreme_thresholds"] = _near_52_week_thresholds(
         merged.get("near_52_week_extreme_thresholds")

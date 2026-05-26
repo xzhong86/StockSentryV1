@@ -21,6 +21,7 @@ type StockProfileDialogProps = {
 type ProfileForm = {
   attention_level: StockProfileUpdate["attention_level"];
   focus_type: string;
+  price_anchor: string;
   reason: string;
   tags: string;
   note: string;
@@ -44,6 +45,7 @@ type TradeForm = {
 const emptyProfileForm: ProfileForm = {
   attention_level: "medium",
   focus_type: "",
+  price_anchor: "",
   reason: "",
   tags: "",
   note: "",
@@ -114,6 +116,7 @@ function profileToForm(profile: StockProfile): ProfileForm {
   return {
     attention_level: profile.watchlist.attention_level,
     focus_type: profile.watchlist.focus_type ?? "",
+    price_anchor: profile.watchlist.price_anchor ? String(profile.watchlist.price_anchor) : "",
     reason: profile.watchlist.reason ?? "",
     tags: profile.watchlist.tags.join("，"),
     note: profile.watchlist.note ?? "",
@@ -129,6 +132,11 @@ function profileToForm(profile: StockProfile): ProfileForm {
 function parseNumber(value: string) {
   const numericValue = Number(value);
   return Number.isFinite(numericValue) ? numericValue : 0;
+}
+
+function parseOptionalPositiveNumber(value: string) {
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue) && numericValue > 0 ? numericValue : null;
 }
 
 function splitTags(value: string) {
@@ -278,6 +286,7 @@ export function StockProfileDialog({ stock, onClose, initialSection }: StockProf
       const nextProfile = await updateStockProfile(stock.id, {
         attention_level: profileForm.attention_level,
         focus_type: profileForm.focus_type,
+        price_anchor: parseOptionalPositiveNumber(profileForm.price_anchor),
         reason: profileForm.reason,
         tags: splitTags(profileForm.tags),
         note: profileForm.note,
@@ -378,7 +387,7 @@ export function StockProfileDialog({ stock, onClose, initialSection }: StockProf
                 <h2>关注信息</h2>
                 <span>标签、原因、备注与分析报告</span>
               </div>
-              <div className="profile-grid">
+              <div className="watchlist-profile-grid">
                 <fieldset className="attention-field">
                   <legend>关注级别</legend>
                   <div className="attention-options">
@@ -401,7 +410,18 @@ export function StockProfileDialog({ stock, onClose, initialSection }: StockProf
                     ))}
                   </div>
                 </fieldset>
-                <label>
+                <label className="price-anchor-field">
+                  价格锚点
+                  <input
+                    min="0"
+                    placeholder="合理价位"
+                    step="0.01"
+                    type="number"
+                    value={profileForm.price_anchor}
+                    onChange={(event) => setProfileForm((current) => ({ ...current, price_anchor: event.target.value }))}
+                  />
+                </label>
+                <label className="focus-type-field">
                   关注类型
                   <input
                     list="focus-type-options"
