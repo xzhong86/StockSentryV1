@@ -12,6 +12,7 @@ QUOTE_METHOD_PERIODS = {
     "get_weekly_quotes": "weekly",
     "get_monthly_quotes": "monthly",
 }
+FINANCIAL_CACHE_TTL = timedelta(hours=24)
 
 
 class MarketDataCache:
@@ -240,6 +241,87 @@ class MarketDataCache:
         missing = [ts_code for ts_code in normalized_codes if ts_code not in cached_by_code]
         return [cached_by_code[ts_code] for ts_code in normalized_codes if ts_code in cached_by_code], missing
 
+    def get_financials(
+        self,
+        ts_code: str,
+        start_date: date,
+        end_date: date,
+    ) -> list[dict[str, Any]] | None:
+        normalized_code = ts_code.strip().upper()
+        if not normalized_code:
+            return []
+
+        with self._connect() as conn:
+            if not self._financial_range_is_covered(conn, normalized_code, start_date, end_date):
+                return None
+
+            rows = conn.execute(
+                """
+                SELECT payload
+                FROM financial_cache
+                WHERE ts_code = ? AND period BETWEEN ? AND ?
+                ORDER BY period ASC
+                """,
+                (normalized_code, _fmt_date(start_date), _fmt_date(end_date)),
+            ).fetchall()
+
+        records: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                payload = json.loads(row["payload"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(payload, dict):
+                records.append(payload)
+        return records
+
+    def store_financials(
+        self,
+        ts_code: str,
+        start_date: date,
+        end_date: date,
+        source: str,
+        records: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        normalized_code = ts_code.strip().upper()
+        normalized_records = _normalize_financial_records(normalized_code, records)
+        fetched_at = datetime.now(UTC).isoformat(timespec="seconds")
+
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO financial_cache (
+                    ts_code, period, payload, source, fetched_at
+                )
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(ts_code, period) DO UPDATE SET
+                    payload = excluded.payload,
+                    source = excluded.source,
+                    fetched_at = excluded.fetched_at
+                """,
+                [
+                    (
+                        record["ts_code"],
+                        record["end_date"],
+                        json.dumps(record, ensure_ascii=False, sort_keys=True),
+                        source,
+                        fetched_at,
+                    )
+                    for record in normalized_records
+                ],
+            )
+            conn.execute(
+                """
+                INSERT INTO financial_fetch_ranges (
+                    ts_code, start_date, end_date, source, fetched_at
+                )
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (normalized_code, _fmt_date(start_date), _fmt_date(end_date), source, fetched_at),
+            )
+
+        return normalized_records
+
     def store_realtime_quotes(
         self,
         ts_codes: list[str],
@@ -348,6 +430,30 @@ class MarketDataCache:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS financial_cache (
+                    ts_code TEXT NOT NULL,
+                    period TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    fetched_at TEXT NOT NULL,
+                    PRIMARY KEY (ts_code, period)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS financial_fetch_ranges (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts_code TEXT NOT NULL,
+                    start_date TEXT NOT NULL,
+                    end_date TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    fetched_at TEXT NOT NULL
+                )
+                """
+            )
 
     def _range_is_covered(
         self,
@@ -427,6 +533,61 @@ class MarketDataCache:
         if covered_until is None:
             return False
         return self._has_fresh_fetch_range(conn, "daily_basic_fetch_ranges", ts_code, "daily", end_date)
+
+    def _financial_range_is_covered(
+        self,
+        conn: sqlite3.Connection,
+        ts_code: str,
+        start_date: date,
+        end_date: date,
+    ) -> bool:
+        ranges = conn.execute(
+            """
+            SELECT start_date, end_date
+            FROM financial_fetch_ranges
+            WHERE ts_code = ?
+            ORDER BY start_date ASC
+            """,
+            (ts_code,),
+        ).fetchall()
+        if not ranges:
+            return False
+
+        target_start = _fmt_date(start_date)
+        target_end = _fmt_date(end_date)
+        covered_until: str | None = None
+
+        for row in ranges:
+            row_start = row["start_date"]
+            row_end = row["end_date"]
+            if covered_until is None:
+                if row_start <= target_start <= row_end:
+                    covered_until = row_end
+            elif row_start <= covered_until:
+                covered_until = max(covered_until, row_end)
+
+            if covered_until is not None and covered_until >= target_end:
+                return self._has_recent_financial_fetch(conn, ts_code)
+
+        return False
+
+    def _has_recent_financial_fetch(self, conn: sqlite3.Connection, ts_code: str) -> bool:
+        row = conn.execute(
+            """
+            SELECT fetched_at
+            FROM financial_fetch_ranges
+            WHERE ts_code = ?
+            ORDER BY fetched_at DESC
+            LIMIT 1
+            """,
+            (ts_code,),
+        ).fetchone()
+        if row is None:
+            return False
+        fetched_at = _parse_datetime(row["fetched_at"])
+        if fetched_at is None:
+            return False
+        return fetched_at >= datetime.now(UTC) - FINANCIAL_CACHE_TTL
 
     def _has_fresh_fetch_range(
         self,
@@ -519,6 +680,25 @@ def _normalize_daily_basic_records(records: list[dict[str, Any]]) -> list[dict[s
         normalized.append(cleaned)
 
     return sorted(normalized, key=lambda item: (item["ts_code"], item["trade_date"]))
+
+
+def _normalize_financial_records(ts_code: str, records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for record in records:
+        period = _parse_date(record.get("end_date") or record.get("period"))
+        if not ts_code or period is None:
+            continue
+
+        cleaned = {
+            key: _clean_json_value(value)
+            for key, value in record.items()
+            if isinstance(key, str)
+        }
+        cleaned["ts_code"] = ts_code
+        cleaned["end_date"] = _fmt_date(period)
+        normalized.append(cleaned)
+
+    return sorted(normalized, key=lambda item: item["end_date"])
 
 
 def _normalize_ts_codes(ts_codes: list[str]) -> list[str]:

@@ -148,6 +148,34 @@ class StockPriceDistributionResponse(SQLModel):
     bins_data: list[PriceDistributionBin]
 
 
+class FinancialTrendPoint(SQLModel):
+    period: date
+    quarter: str
+    revenue: float | None = None
+    net_profit: float | None = None
+    revenue_yoy: float | None = None
+    net_profit_yoy: float | None = None
+    gross_margin: float | None = None
+    net_margin: float | None = None
+    roe: float | None = None
+    operating_cashflow: float | None = None
+    free_cashflow: float | None = None
+    debt_to_assets: float | None = None
+    cash: float | None = None
+    total_liabilities: float | None = None
+    total_assets: float | None = None
+    equity: float | None = None
+    announcement_date: date | None = None
+
+
+class StockFinancialTrendResponse(SQLModel):
+    stock: StockRead
+    source: str
+    start_period: date
+    end_period: date
+    points: list[FinancialTrendPoint]
+
+
 class StockQuote(SQLModel):
     price: float | None = None
     change: float | None = None

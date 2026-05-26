@@ -198,6 +198,28 @@ def test_daily_basic_cache_normalizes_and_reuses_vendor_records(tmp_path):
     assert cached == stored
 
 
+def test_financial_cache_normalizes_and_reuses_vendor_records(tmp_path):
+    cache = MarketDataCache(str(tmp_path / "market_data.sqlite3"))
+    stored = cache.store_financials(
+        ts_code="000001.SZ",
+        start_date=date(2023, 1, 1),
+        end_date=date(2026, 12, 31),
+        source="tushare",
+        records=[
+            {
+                "ts_code": "000001.SZ",
+                "end_date": "20240331",
+                "total_revenue": 100,
+                "n_income_attr_p": 20,
+            }
+        ],
+    )
+
+    cached = cache.get_financials("000001.SZ", date(2023, 1, 1), date(2026, 12, 31))
+
+    assert cached == stored
+
+
 def test_provider_manager_reuses_daily_basic_cache(tmp_path):
     class FakeProvider:
         name = "fake"

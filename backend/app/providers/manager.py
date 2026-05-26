@@ -48,6 +48,8 @@ class ProviderManager:
             return self._call_cached_quotes(method_name, *args, **kwargs)
         if method_name == "get_stock_daily_basic":
             return self._call_cached_daily_basic(*args, **kwargs)
+        if method_name == "get_stock_financials":
+            return self._call_cached_financials(*args, **kwargs)
 
         return self._call_provider(method_name, *args, **kwargs)
 
@@ -106,6 +108,32 @@ class ProviderManager:
         provider_result = self._call_provider("get_stock_daily_basic", *args, **kwargs)
         cached_records = self.cache.store_daily_basic(
             ts_codes=ts_codes,
+            start_date=start_date,
+            end_date=end_date,
+            source=provider_result["source"],
+            records=provider_result["data"],
+        )
+        return {
+            "source": f"{provider_result['source']}+cache",
+            "data": cached_records,
+            "errors": provider_result["errors"],
+        }
+
+    def _call_cached_financials(self, *args, **kwargs) -> dict[str, Any]:
+        ts_code = args[0] if args else kwargs["ts_code"]
+        start_date = kwargs.get("start_date") or (args[1] if len(args) > 1 else None)
+        end_date = kwargs.get("end_date") or (args[2] if len(args) > 2 else None)
+
+        if not isinstance(start_date, date) or not isinstance(end_date, date):
+            return self._call_provider("get_stock_financials", *args, **kwargs)
+
+        cached = self.cache.get_financials(ts_code, start_date, end_date)
+        if cached is not None:
+            return {"source": "cache", "data": cached, "errors": []}
+
+        provider_result = self._call_provider("get_stock_financials", *args, **kwargs)
+        cached_records = self.cache.store_financials(
+            ts_code=ts_code,
             start_date=start_date,
             end_date=end_date,
             source=provider_result["source"],

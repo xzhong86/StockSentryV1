@@ -72,6 +72,34 @@ export type StockPriceDistribution = {
   bins_data: PriceDistributionBin[];
 };
 
+export type FinancialTrendPoint = {
+  period: string;
+  quarter: string;
+  revenue?: number | null;
+  net_profit?: number | null;
+  revenue_yoy?: number | null;
+  net_profit_yoy?: number | null;
+  gross_margin?: number | null;
+  net_margin?: number | null;
+  roe?: number | null;
+  operating_cashflow?: number | null;
+  free_cashflow?: number | null;
+  debt_to_assets?: number | null;
+  cash?: number | null;
+  total_liabilities?: number | null;
+  total_assets?: number | null;
+  equity?: number | null;
+  announcement_date?: string | null;
+};
+
+export type StockFinancialTrend = {
+  stock: Stock;
+  source: string;
+  start_period: string;
+  end_period: string;
+  points: FinancialTrendPoint[];
+};
+
 export type StockQuote = {
   price?: number | null;
   change?: number | null;
@@ -508,6 +536,10 @@ export function getStockHistory(stockId: number, period: "daily" | "weekly" | "m
 export function getStockPriceDistribution(stockId: number, days = 183, bins = 100) {
   const params = new URLSearchParams({ days: String(days), bins: String(bins) });
   return request<StockPriceDistribution>(`/stocks/${stockId}/price-distribution?${params.toString()}`);
+}
+
+export function getStockFinancialTrend(stockId: number) {
+  return request<StockFinancialTrend>(`/stocks/${stockId}/financials`);
 }
 
 export function getStockSnapshot(stockId: number, realtime = true) {

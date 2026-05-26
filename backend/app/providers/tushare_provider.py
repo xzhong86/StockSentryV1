@@ -51,6 +51,65 @@ DAILY_BASIC_FIELDS = ",".join(
     ]
 )
 
+INCOME_FIELDS = ",".join(
+    [
+        "ts_code",
+        "ann_date",
+        "f_ann_date",
+        "end_date",
+        "report_type",
+        "comp_type",
+        "total_revenue",
+        "revenue",
+        "n_income_attr_p",
+        "basic_eps",
+    ]
+)
+
+CASHFLOW_FIELDS = ",".join(
+    [
+        "ts_code",
+        "ann_date",
+        "f_ann_date",
+        "end_date",
+        "report_type",
+        "comp_type",
+        "n_cashflow_act",
+        "free_cashflow",
+    ]
+)
+
+BALANCESHEET_FIELDS = ",".join(
+    [
+        "ts_code",
+        "ann_date",
+        "f_ann_date",
+        "end_date",
+        "report_type",
+        "comp_type",
+        "total_assets",
+        "total_liab",
+        "money_cap",
+        "total_hldr_eqy_exc_min_int",
+    ]
+)
+
+FINA_INDICATOR_FIELDS = ",".join(
+    [
+        "ts_code",
+        "ann_date",
+        "end_date",
+        "grossprofit_margin",
+        "netprofit_margin",
+        "roe",
+        "debt_to_assets",
+        "q_gr_yoy",
+        "q_sales_yoy",
+        "q_profit_yoy",
+        "q_netprofit_yoy",
+    ]
+)
+
 SW_INDUSTRY_FIELDS = ",".join(
     [
         "l1_code",
@@ -193,6 +252,47 @@ class TushareProvider(MarketDataProvider):
             frame = frame.where(frame.notna(), None)
             records.extend(_clean_record(record) for record in frame.to_dict("records"))
         return records
+
+    def get_stock_financials(
+        self, ts_code: str, start_date: date | None = None, end_date: date | None = None
+    ) -> list[dict[str, Any]]:
+        records_by_period: dict[str, dict[str, Any]] = {}
+        for frame in (
+            self.pro.income(
+                ts_code=ts_code,
+                start_date=_fmt_date(start_date),
+                end_date=_fmt_date(end_date),
+                fields=INCOME_FIELDS,
+            ),
+            self.pro.cashflow(
+                ts_code=ts_code,
+                start_date=_fmt_date(start_date),
+                end_date=_fmt_date(end_date),
+                fields=CASHFLOW_FIELDS,
+            ),
+            self.pro.balancesheet(
+                ts_code=ts_code,
+                start_date=_fmt_date(start_date),
+                end_date=_fmt_date(end_date),
+                fields=BALANCESHEET_FIELDS,
+            ),
+            self.pro.fina_indicator(
+                ts_code=ts_code,
+                start_date=_fmt_date(start_date),
+                end_date=_fmt_date(end_date),
+                fields=FINA_INDICATOR_FIELDS,
+            ),
+        ):
+            frame = frame.where(frame.notna(), None)
+            for record in frame.to_dict("records"):
+                cleaned = _clean_record(record)
+                period = str(cleaned.get("end_date") or "").strip()
+                if not period:
+                    continue
+                existing = records_by_period.get(period, {})
+                records_by_period[period] = {**existing, **cleaned, "ts_code": ts_code}
+
+        return [records_by_period[period] for period in sorted(records_by_period)]
 
     def get_trade_calendar(self, start_date: date, end_date: date) -> list[dict[str, Any]]:
         frame = self.pro.trade_cal(

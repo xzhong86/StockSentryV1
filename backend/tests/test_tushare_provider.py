@@ -5,7 +5,11 @@ from types import SimpleNamespace
 import pytest
 
 from app.providers.tushare_provider import (
+    BALANCESHEET_FIELDS,
+    CASHFLOW_FIELDS,
     DAILY_BASIC_FIELDS,
+    FINA_INDICATOR_FIELDS,
+    INCOME_FIELDS,
     STOCK_BASIC_FIELDS,
     SW_INDUSTRY_FIELDS,
     TushareProvider,
@@ -92,6 +96,17 @@ def test_daily_basic_requests_core_snapshot_fields():
         "total_mv",
     }:
         assert field in DAILY_BASIC_FIELDS
+
+
+def test_financial_requests_core_statement_fields():
+    for field in {"total_revenue", "revenue", "n_income_attr_p", "basic_eps"}:
+        assert field in INCOME_FIELDS
+    for field in {"n_cashflow_act", "free_cashflow"}:
+        assert field in CASHFLOW_FIELDS
+    for field in {"total_assets", "total_liab", "money_cap"}:
+        assert field in BALANCESHEET_FIELDS
+    for field in {"grossprofit_margin", "netprofit_margin", "roe", "debt_to_assets"}:
+        assert field in FINA_INDICATOR_FIELDS
 
 
 def test_sw_industry_requests_classification_fields():

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FilePenLine } from "lucide-react";
+import { ChevronDown, FilePenLine } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -17,11 +17,14 @@ import { StockProfileDialog } from "../components/StockProfileDialog";
 import {
   getStockSnapshot,
   getStockHistory,
+  getStockFinancialTrend,
   getStockPriceDistribution,
   listStocks,
+  type FinancialTrendPoint,
   type KlinePoint,
   type PriceDistributionBin,
   type Stock,
+  type StockFinancialTrend,
   type StockHistory,
   type StockPriceDistribution,
   type StockSnapshot
@@ -85,6 +88,13 @@ function formatMarketValue(value?: number | null) {
     return `${formatSignificantNumber(value / 10_000)} 万`;
   }
   return formatSignificantNumber(value);
+}
+
+function formatChartMarketValue(value?: number | null) {
+  if (value === null || value === undefined) {
+    return "-";
+  }
+  return `${formatSignificantNumber(value / 100_000_000)} 亿`;
 }
 
 function formatShareCount(value?: number | null) {
@@ -294,6 +304,236 @@ function PriceDistributionChart({
   );
 }
 
+function FinancialTrendTooltip({
+  active,
+  payload
+}: {
+  active?: boolean;
+  payload?: Array<{ dataKey?: string; payload: FinancialTrendPoint; value?: number | null }>;
+}) {
+  if (!active || !payload?.length) {
+    return null;
+  }
+  const point = payload[0].payload;
+  const labels: Record<string, string> = {
+    revenue: "营业收入",
+    net_profit: "归母净利润",
+    gross_margin: "毛利率",
+    net_margin: "净利率",
+    roe: "ROE",
+    operating_cashflow: "经营现金流",
+    free_cashflow: "自由现金流",
+    debt_to_assets: "资产负债率"
+  };
+  return (
+    <div className="chart-tooltip">
+      <strong>{point.quarter}</strong>
+      {payload.map((item) => {
+        const key = String(item.dataKey ?? "");
+        const value = item.value ?? null;
+        if (value === null || value === undefined || !labels[key]) {
+          return null;
+        }
+        const formatted = ["gross_margin", "net_margin", "roe", "debt_to_assets"].includes(key)
+          ? formatPercent(value)
+          : formatChartMarketValue(value);
+        return (
+          <span key={key}>
+            {labels[key]} {formatted}
+          </span>
+        );
+      })}
+      {point.revenue_yoy !== null && point.revenue_yoy !== undefined ? (
+        <span>收入同比 {formatSignedPercent(point.revenue_yoy)}</span>
+      ) : null}
+      {point.net_profit_yoy !== null && point.net_profit_yoy !== undefined ? (
+        <span>净利同比 {formatSignedPercent(point.net_profit_yoy)}</span>
+      ) : null}
+    </div>
+  );
+}
+
+function FinancialTrendChart({
+  financials,
+  isLoading,
+  error
+}: {
+  financials: StockFinancialTrend | null;
+  isLoading: boolean;
+  error: string | null;
+}) {
+  const [viewMode, setViewMode] = useState<"revenue" | "cashflow">("revenue");
+  const [isExpanded, setIsExpanded] = useState(false);
+  const data = financials?.points ?? [];
+  const visibleKeys =
+    viewMode === "revenue"
+      ? ["revenue", "net_profit", "gross_margin", "net_margin", "roe"]
+      : ["operating_cashflow", "free_cashflow", "debt_to_assets"];
+  const hasVisibleData = data.some((point) =>
+    visibleKeys.some((key) => {
+      const value = point[key as keyof FinancialTrendPoint];
+      return typeof value === "number" && Number.isFinite(value);
+    })
+  );
+  return (
+    <section className={isExpanded ? "panel financial-trend-panel" : "panel financial-trend-panel collapsed"}>
+      <div className="panel-title">
+        <h2>财务趋势</h2>
+        <div className="financial-trend-tools">
+          <button
+            className={isExpanded ? "icon-button collapse-toggle expanded" : "icon-button collapse-toggle"}
+            onClick={() => setIsExpanded((value) => !value)}
+            title={isExpanded ? "收起财务趋势" : "展开财务趋势"}
+            type="button"
+          >
+            <ChevronDown size={16} />
+          </button>
+          <div className="segmented-control" aria-label="财务趋势视图">
+            <button
+              className={viewMode === "revenue" ? "active" : ""}
+              disabled={!isExpanded}
+              onClick={() => setViewMode("revenue")}
+              type="button"
+            >
+              营收
+            </button>
+            <button
+              className={viewMode === "cashflow" ? "active" : ""}
+              disabled={!isExpanded}
+              onClick={() => setViewMode("cashflow")}
+              type="button"
+            >
+              现金流
+            </button>
+          </div>
+          <span>{isLoading ? "加载中" : financials ? `${financials.source} · ${data.length} 季` : error ? "加载失败" : "等待选择股票"}</span>
+        </div>
+      </div>
+      {isExpanded ? (
+        <>
+          <div className="financial-trend-chart">
+            {isLoading ? (
+              <div className="empty-state">加载中</div>
+            ) : data.length > 0 && hasVisibleData ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={data} margin={{ top: 8, right: 18, bottom: 4, left: 8 }}>
+                  <CartesianGrid stroke="#edf0ea" vertical={false} />
+                  <XAxis dataKey="quarter" minTickGap={18} tick={{ fontSize: 12 }} />
+                  <YAxis
+                    yAxisId="amount"
+                    tick={{ fontSize: 12 }}
+                    tickFormatter={(value) => `${formatSignificantNumber(Number(value) / 100_000_000)}亿`}
+                    width={56}
+                  />
+                  <YAxis
+                    yAxisId="percent"
+                    orientation="right"
+                    tick={{ fontSize: 12 }}
+                    tickFormatter={(value) => `${formatSignificantNumber(Number(value))}%`}
+                    width={48}
+                  />
+                  <Tooltip content={<FinancialTrendTooltip />} />
+                  <Bar
+                    hide={viewMode !== "revenue"}
+                    yAxisId="amount"
+                    dataKey="revenue"
+                    fill="#7a9a82"
+                    maxBarSize={18}
+                    name="营业收入"
+                  />
+                  <Bar
+                    hide={viewMode !== "revenue"}
+                    yAxisId="amount"
+                    dataKey="net_profit"
+                    fill="#b85b38"
+                    maxBarSize={18}
+                    name="归母净利润"
+                  />
+                  <Line
+                    hide={viewMode !== "revenue"}
+                    yAxisId="percent"
+                    type="monotone"
+                    dataKey="gross_margin"
+                    dot={false}
+                    stroke="#245c45"
+                    strokeWidth={2}
+                  />
+                  <Line
+                    hide={viewMode !== "revenue"}
+                    yAxisId="percent"
+                    type="monotone"
+                    dataKey="net_margin"
+                    dot={false}
+                    stroke="#a24b2a"
+                    strokeWidth={2}
+                  />
+                  <Line
+                    hide={viewMode !== "revenue"}
+                    yAxisId="percent"
+                    type="monotone"
+                    dataKey="roe"
+                    dot={false}
+                    stroke="#5d7b50"
+                    strokeWidth={2}
+                  />
+                  <Bar
+                    hide={viewMode !== "cashflow"}
+                    yAxisId="amount"
+                    dataKey="operating_cashflow"
+                    fill="#4b7c9e"
+                    maxBarSize={18}
+                    name="经营现金流"
+                  />
+                  <Bar
+                    hide={viewMode !== "cashflow"}
+                    yAxisId="amount"
+                    dataKey="free_cashflow"
+                    fill="#6c5d8f"
+                    maxBarSize={18}
+                    name="自由现金流"
+                  />
+                  <Line
+                    hide={viewMode !== "cashflow"}
+                    yAxisId="percent"
+                    type="monotone"
+                    dataKey="debt_to_assets"
+                    dot={false}
+                    stroke="#8f5a3c"
+                    strokeDasharray="4 4"
+                    strokeWidth={2}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="empty-state">{error || "暂无该组财务指标"}</div>
+            )}
+          </div>
+          <div className="financial-trend-legend">
+            {viewMode === "revenue" ? (
+              <>
+                <span><i className="swatch revenue" />营业收入</span>
+                <span><i className="swatch profit" />归母净利润</span>
+                <span><i className="swatch margin" />毛利率/净利率/ROE</span>
+              </>
+            ) : (
+              <>
+                <span><i className="swatch cashflow" />经营现金流</span>
+                <span><i className="swatch free-cashflow" />自由现金流</span>
+                <span><i className="swatch debt" />资产负债率</span>
+              </>
+            )}
+          </div>
+          {viewMode === "revenue" ? (
+            <p className="financial-trend-note">
+              营业收入与归母净利润按单季度口径展示：Q1 使用一季报数值，Q2/Q3/Q4 由本年累计值扣减上一报告期累计值计算。
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 function KlineChart({
   title,
   history,
@@ -367,6 +607,7 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
   const [daily, setDaily] = useState<StockHistory | null>(null);
   const [weekly, setWeekly] = useState<StockHistory | null>(null);
   const [monthly, setMonthly] = useState<StockHistory | null>(null);
+  const [financials, setFinancials] = useState<StockFinancialTrend | null>(null);
   const [priceDistribution, setPriceDistribution] = useState<StockPriceDistribution | null>(null);
   const [priceDistributionDays, setPriceDistributionDays] = useState<number>(PRICE_DISTRIBUTION_RANGES[0].days);
   const [snapshot, setSnapshot] = useState<StockSnapshot | null>(null);
@@ -376,11 +617,13 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
   const [dailyError, setDailyError] = useState<string | null>(null);
   const [weeklyError, setWeeklyError] = useState<string | null>(null);
   const [monthlyError, setMonthlyError] = useState<string | null>(null);
+  const [financialsError, setFinancialsError] = useState<string | null>(null);
   const [priceDistributionError, setPriceDistributionError] = useState<string | null>(null);
   const [isSnapshotLoading, setIsSnapshotLoading] = useState(false);
   const [isDailyLoading, setIsDailyLoading] = useState(false);
   const [isWeeklyLoading, setIsWeeklyLoading] = useState(false);
   const [isMonthlyLoading, setIsMonthlyLoading] = useState(false);
+  const [isFinancialsLoading, setIsFinancialsLoading] = useState(false);
   const [isPriceDistributionLoading, setIsPriceDistributionLoading] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const basicInfoRef = useRef<HTMLElement | null>(null);
@@ -412,14 +655,17 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
     setDaily(null);
     setWeekly(null);
     setMonthly(null);
+    setFinancials(null);
     setSnapshotError(null);
     setDailyError(null);
     setWeeklyError(null);
     setMonthlyError(null);
+    setFinancialsError(null);
     setIsSnapshotLoading(true);
     setIsDailyLoading(true);
     setIsWeeklyLoading(true);
     setIsMonthlyLoading(true);
+    setIsFinancialsLoading(true);
 
     void getStockSnapshot(activeStockId, isRealtimeEnabled)
       .then((stockSnapshot) => {
@@ -489,6 +735,23 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
         }
       });
 
+    void getStockFinancialTrend(activeStockId)
+      .then((financialTrend) => {
+        if (!isCancelled) {
+          setFinancials(financialTrend);
+        }
+      })
+      .catch((err) => {
+        if (!isCancelled) {
+          setFinancialsError(err instanceof Error ? err.message : "无法加载财务趋势");
+        }
+      })
+      .finally(() => {
+        if (!isCancelled) {
+          setIsFinancialsLoading(false);
+        }
+      });
+
     return () => {
       isCancelled = true;
     };
@@ -550,10 +813,11 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
       activeListStock ??
       activeSnapshot?.stock ??
       priceDistribution?.stock ??
+      financials?.stock ??
       daily?.stock ??
       weekly?.stock ??
       monthly?.stock,
-    [activeListStock, activeSnapshot, priceDistribution, daily, weekly, monthly]
+    [activeListStock, activeSnapshot, priceDistribution, financials, daily, weekly, monthly]
   );
   const visibleStocks = isPickerExpanded ? stocks : stocks.slice(0, 8);
   const priceTone =
@@ -566,7 +830,7 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
 
   return (
     <>
-      <PageHeader title="股票详情" eyebrow="基础信息、价格分布、日 K、周 K 与月 K" />
+      <PageHeader title="股票详情" eyebrow="基础信息、财务趋势、价格分布、日 K、周 K 与月 K" />
       <section className="stock-detail-layout">
         <section className="panel stock-picker">
           <div className="panel-title">
@@ -690,6 +954,11 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
           </section>
 
           <div className="kline-grid">
+            <FinancialTrendChart
+              financials={financials}
+              isLoading={isFinancialsLoading}
+              error={financialsError}
+            />
             <PriceDistributionChart
               distribution={priceDistribution}
               currentPrice={activeSnapshot?.quote.price}

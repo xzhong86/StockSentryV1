@@ -15,6 +15,7 @@ from app.providers.manager import provider_manager
 from app.schemas.stocks import (
     HoldingRead,
     HoldingHistoryRead,
+    FinancialTrendPoint,
     KlinePoint,
     StockBasicInfoRefreshResponse,
     StockCandidate,
@@ -27,6 +28,7 @@ from app.schemas.stocks import (
     StockPriceDistributionResponse,
     StockProfileRead,
     StockProfileUpdate,
+    StockFinancialTrendResponse,
     StockQuote,
     StockRead,
     StockSnapshotResponse,
@@ -504,6 +506,32 @@ def get_stock_price_distribution(
     )
 
 
+@router.get("/{stock_id}/financials", response_model=StockFinancialTrendResponse)
+def get_stock_financials(
+    stock_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = _get_user_stock(session, stock_id, current_user.id)
+    today = date.today()
+    start_period = date(today.year - 3, 1, 1)
+    end_period = date(today.year, 12, 31)
+    provider_result = provider_manager.call(
+        "get_stock_financials",
+        stock.ts_code,
+        start_date=start_period,
+        end_date=end_period,
+    )
+    points = _build_financial_trend_points(provider_result["data"])
+    return StockFinancialTrendResponse(
+        stock=stock,
+        source=provider_result["source"],
+        start_period=start_period,
+        end_period=end_period,
+        points=points,
+    )
+
+
 @router.delete("/{stock_id}")
 def delete_stock(
     stock_id: int,
@@ -966,6 +994,104 @@ def _price_to_bin_index(price: float, min_price: float, bin_width: float, bins: 
     if bin_width <= 0:
         return 0
     return min(max(int((price - min_price) / bin_width), 0), bins - 1)
+
+
+def _build_financial_trend_points(records: list[dict[str, Any]]) -> list[FinancialTrendPoint]:
+    records_by_period: dict[date, dict[str, Any]] = {}
+    for record in records:
+        period = _parse_date(record.get("end_date") or record.get("period"))
+        if period is None or period.month not in {3, 6, 9, 12}:
+            continue
+        existing = records_by_period.get(period, {})
+        records_by_period[period] = {**existing, **record}
+
+    points: list[FinancialTrendPoint] = []
+    for period in sorted(records_by_period):
+        record = records_by_period[period]
+        previous_period = _previous_quarter_period(period)
+        previous_record = records_by_period.get(previous_period) if previous_period else None
+
+        revenue_cumulative = _first_float(record, "total_revenue", "revenue")
+        net_profit_cumulative = _to_float(record.get("n_income_attr_p"))
+        operating_cashflow_cumulative = _to_float(record.get("n_cashflow_act"))
+        free_cashflow_cumulative = _to_float(record.get("free_cashflow"))
+        total_assets = _to_float(record.get("total_assets"))
+        total_liabilities = _to_float(record.get("total_liab"))
+
+        points.append(
+            FinancialTrendPoint(
+                period=period,
+                quarter=_quarter_label(period),
+                revenue=_quarter_value(
+                    revenue_cumulative,
+                    _first_float(previous_record, "total_revenue", "revenue"),
+                    period,
+                ),
+                net_profit=_quarter_value(
+                    net_profit_cumulative,
+                    _to_float(previous_record.get("n_income_attr_p")) if previous_record else None,
+                    period,
+                ),
+                revenue_yoy=_first_float(record, "q_gr_yoy", "q_sales_yoy"),
+                net_profit_yoy=_first_float(record, "q_netprofit_yoy", "q_profit_yoy"),
+                gross_margin=_to_float(record.get("grossprofit_margin")),
+                net_margin=_to_float(record.get("netprofit_margin")),
+                roe=_to_float(record.get("roe")),
+                operating_cashflow=_quarter_value(
+                    operating_cashflow_cumulative,
+                    _to_float(previous_record.get("n_cashflow_act")) if previous_record else None,
+                    period,
+                ),
+                free_cashflow=_quarter_value(
+                    free_cashflow_cumulative,
+                    _to_float(previous_record.get("free_cashflow")) if previous_record else None,
+                    period,
+                ),
+                debt_to_assets=_to_float(record.get("debt_to_assets"))
+                or (
+                    total_liabilities / total_assets * 100
+                    if total_assets not in (None, 0) and total_liabilities is not None
+                    else None
+                ),
+                cash=_to_float(record.get("money_cap")),
+                total_liabilities=total_liabilities,
+                total_assets=total_assets,
+                equity=_to_float(record.get("total_hldr_eqy_exc_min_int")),
+                announcement_date=_parse_date(record.get("f_ann_date") or record.get("ann_date")),
+            )
+        )
+    return points
+
+
+def _previous_quarter_period(period: date) -> date | None:
+    if period.month == 3:
+        return None
+    previous_month = {6: 3, 9: 6, 12: 9}.get(period.month)
+    if previous_month is None:
+        return None
+    previous_day = {3: 31, 6: 30, 9: 30}.get(previous_month)
+    if previous_day is None:
+        return None
+    return date(period.year, previous_month, previous_day)
+
+
+def _quarter_value(
+    cumulative_value: float | None,
+    previous_cumulative_value: float | None,
+    period: date,
+) -> float | None:
+    if cumulative_value is None:
+        return None
+    if period.month == 3:
+        return cumulative_value
+    if previous_cumulative_value is None:
+        return None
+    return cumulative_value - previous_cumulative_value
+
+
+def _quarter_label(period: date) -> str:
+    quarter = {3: "Q1", 6: "Q2", 9: "Q3", 12: "Q4"}.get(period.month, "")
+    return f"{period.year}{quarter}"
 
 
 def _find_existing_stock(session: Session, query: str, user_id: int) -> Stock | None:
