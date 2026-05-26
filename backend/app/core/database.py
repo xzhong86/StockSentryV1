@@ -77,12 +77,6 @@ def _apply_sqlite_compat_migrations() -> None:
                             text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
                         )
             if table_name == "holding":
-                _drop_sqlite_columns(
-                    connection,
-                    table_name,
-                    columns,
-                    ("current_price", "market_value", "profit_loss", "profit_loss_pct"),
-                )
                 holding_columns = {
                     "broker": "VARCHAR",
                     "trade_strategy": "VARCHAR",
@@ -118,42 +112,10 @@ def _apply_sqlite_compat_migrations() -> None:
             history_columns = {
                 column["name"] for column in inspector.get_columns("holdinghistory")
             }
-            _drop_sqlite_columns(
-                connection,
-                "holdinghistory",
-                history_columns,
-                ("current_price", "market_value", "profit_loss", "profit_loss_pct"),
-            )
             if "updated_at" not in history_columns:
                 connection.execute(text("ALTER TABLE holdinghistory ADD COLUMN updated_at DATETIME"))
             if "archived_at" not in history_columns:
                 connection.execute(text("ALTER TABLE holdinghistory ADD COLUMN archived_at DATETIME"))
-            updated_at_sources = [
-                column_name
-                for column_name in ("previous_updated_at", "changed_at", "archived_at")
-                if column_name in history_columns
-            ]
-            if updated_at_sources:
-                connection.execute(
-                    text(
-                        "UPDATE holdinghistory "
-                        f"SET updated_at = COALESCE({', '.join(updated_at_sources)}) "
-                        "WHERE updated_at IS NULL OR updated_at = ''"
-                    )
-                )
-            archived_at_sources = [
-                column_name
-                for column_name in ("changed_at", "updated_at", "previous_updated_at")
-                if column_name in history_columns or column_name == "updated_at"
-            ]
-            if archived_at_sources:
-                connection.execute(
-                    text(
-                        "UPDATE holdinghistory "
-                        f"SET archived_at = COALESCE({', '.join(archived_at_sources)}) "
-                        "WHERE archived_at IS NULL OR archived_at = ''"
-                    )
-                )
             connection.execute(
                 text(
                     "UPDATE holdinghistory "
@@ -173,14 +135,3 @@ def _apply_sqlite_compat_migrations() -> None:
 def get_session() -> Generator[Session, None, None]:
     with Session(engine) as session:
         yield session
-
-
-def _drop_sqlite_columns(
-    connection,
-    table_name: str,
-    existing_columns: set[str],
-    column_names: tuple[str, ...],
-) -> None:
-    for column_name in column_names:
-        if column_name in existing_columns:
-            connection.execute(text(f"ALTER TABLE {table_name} DROP COLUMN {column_name}"))
