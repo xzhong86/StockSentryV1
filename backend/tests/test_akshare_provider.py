@@ -1,5 +1,8 @@
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from threading import Barrier, Lock
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -33,6 +36,41 @@ def test_realtime_quotes_reuse_full_market_file_cache_across_symbols(tmp_path):
     assert first == [{"代码": "000001", "最新价": 10.0}]
     assert second == [{"代码": "000002", "最新价": 20.0}]
     assert provider._realtime_spot_cache_path.exists()
+
+
+def test_realtime_quotes_share_single_fetch_across_concurrent_cache_misses(tmp_path):
+    provider = AkShareProvider()
+    provider._realtime_spot_cache_path = tmp_path / "akshare_realtime.json"
+    provider._now = lambda: datetime(2026, 5, 19, 10, 0, tzinfo=MARKET_TZ)
+    start_barrier = Barrier(2)
+    calls_lock = Lock()
+    calls = 0
+
+    def fake_fetch():
+        nonlocal calls
+        with calls_lock:
+            calls += 1
+        time.sleep(0.1)
+        return [
+            {"代码": "000001", "最新价": 10.0},
+            {"代码": "000002", "最新价": 20.0},
+        ]
+
+    def get_quotes(ts_code: str):
+        start_barrier.wait()
+        return provider.get_realtime_quotes([ts_code])
+
+    provider._fetch_realtime_spot_records = fake_fetch
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first_future = executor.submit(get_quotes, "000001.SZ")
+        second_future = executor.submit(get_quotes, "000002.SZ")
+        first = first_future.result(timeout=2)
+        second = second_future.result(timeout=2)
+
+    assert calls == 1
+    assert first == [{"代码": "000001", "最新价": 10.0}]
+    assert second == [{"代码": "000002", "最新价": 20.0}]
 
 
 def test_realtime_quotes_match_sina_prefixed_symbols(tmp_path):

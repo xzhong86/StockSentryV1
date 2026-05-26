@@ -1,6 +1,7 @@
 import json
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from threading import Lock
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -18,6 +19,7 @@ TRADING_END = time(15, 0)
 
 class AkShareProvider(MarketDataProvider):
     name = "akshare"
+    _realtime_spot_fetch_lock = Lock()
 
     def __init__(self) -> None:
         settings = get_settings()
@@ -89,9 +91,15 @@ class AkShareProvider(MarketDataProvider):
         if cached_records is not None:
             return cached_records
 
-        records = self._fetch_realtime_spot_records()
-        self._write_realtime_spot_cache(records, now)
-        return records
+        with self._realtime_spot_fetch_lock:
+            now = self._now()
+            cached_records = self._read_realtime_spot_cache(now)
+            if cached_records is not None:
+                return cached_records
+
+            records = self._fetch_realtime_spot_records()
+            self._write_realtime_spot_cache(records, now)
+            return records
 
     def _fetch_realtime_spot_records(self) -> list[dict[str, Any]]:
         import akshare as ak
