@@ -15,6 +15,7 @@ import {
 import { PageHeader } from "../components/PageHeader";
 import { StockProfileDialog } from "../components/StockProfileDialog";
 import {
+  refreshStockBasicInfo,
   getStockSnapshot,
   getStockHistory,
   getStockFinancialTrend,
@@ -24,6 +25,7 @@ import {
   type KlinePoint,
   type PriceDistributionBin,
   type Stock,
+  type StockBasicInfoRefreshResult,
   type StockFinancialTrend,
   type StockHistory,
   type StockPriceDistribution,
@@ -625,18 +627,22 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
   const [isMonthlyLoading, setIsMonthlyLoading] = useState(false);
   const [isFinancialsLoading, setIsFinancialsLoading] = useState(false);
   const [isPriceDistributionLoading, setIsPriceDistributionLoading] = useState(false);
+  const [isRefreshingBasicInfo, setIsRefreshingBasicInfo] = useState(false);
+  const [basicInfoRefreshResult, setBasicInfoRefreshResult] = useState<StockBasicInfoRefreshResult | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const basicInfoRef = useRef<HTMLElement | null>(null);
 
+  async function loadStockList() {
+    const items = await listStocks();
+    setStocks(items);
+    if (!activeStockId && items[0]?.id) {
+      setActiveStockId(items[0].id);
+    }
+    return items;
+  }
+
   useEffect(() => {
-    void listStocks()
-      .then((items) => {
-        setStocks(items);
-        if (!activeStockId && items[0]?.id) {
-          setActiveStockId(items[0].id);
-        }
-      })
-      .catch((err) => setStockListError(err instanceof Error ? err.message : "无法加载股票列表"));
+    void loadStockList().catch((err) => setStockListError(err instanceof Error ? err.message : "无法加载股票列表"));
   }, []);
 
   useEffect(() => {
@@ -793,6 +799,33 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
     localStorage.setItem(REALTIME_SNAPSHOT_STORAGE_KEY, String(isRealtimeEnabled));
   }, [isRealtimeEnabled]);
 
+  async function handleRefreshBasicInfo() {
+    if (!stock?.id) {
+      return;
+    }
+    setIsRefreshingBasicInfo(true);
+    setBasicInfoRefreshResult(null);
+    setStockListError(null);
+    try {
+      const result = await refreshStockBasicInfo(stock.id);
+      setBasicInfoRefreshResult(result);
+      await loadStockList();
+      setIsSnapshotLoading(true);
+      try {
+        setSnapshot(await getStockSnapshot(stock.id, isRealtimeEnabled));
+        setSnapshotError(null);
+      } catch (err) {
+        setSnapshotError(err instanceof Error ? err.message : "无法刷新股票快照");
+      } finally {
+        setIsSnapshotLoading(false);
+      }
+    } catch (err) {
+      setStockListError(err instanceof Error ? err.message : "更新基本信息失败");
+    } finally {
+      setIsRefreshingBasicInfo(false);
+    }
+  }
+
   useEffect(() => {
     if (!basicInfoScrollRequest) {
       return;
@@ -877,6 +910,15 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
               <div className="stock-info-actions">
                 <button
                   className="secondary-button stock-profile-entry"
+                  disabled={!stock?.id || isRefreshingBasicInfo}
+                  onClick={() => void handleRefreshBasicInfo()}
+                  title="更新当前股票基本信息"
+                  type="button"
+                >
+                  {isRefreshingBasicInfo ? "更新中" : "更新"}
+                </button>
+                <button
+                  className="secondary-button stock-profile-entry"
                   disabled={!stock}
                   onClick={() => setIsProfileOpen(true)}
                   title="查看和编辑股票信息"
@@ -945,6 +987,19 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
                   />
                   <MetricItem label="基本面更新" value={formatDate(stock.fundamentals_updated_at)} />
                 </dl>
+                {basicInfoRefreshResult ? (
+                  <div className="watchlist-meta">
+                    <span>
+                      来自 {basicInfoRefreshResult.source}，更新 {basicInfoRefreshResult.updated} 只，未变化{" "}
+                      {basicInfoRefreshResult.unchanged} 只，未匹配 {basicInfoRefreshResult.missing} 只
+                    </span>
+                    {basicInfoRefreshResult.errors.map((item) => (
+                      <strong key={`${item.source}-${item.error}`}>
+                        {item.source}：{item.error}
+                      </strong>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             ) : (
               <div className="empty-state">请选择一只股票</div>

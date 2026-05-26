@@ -38,6 +38,80 @@ def test_create_stock_creates_watchlist_item(tmp_path):
     assert watchlist_item.attention_level.value == "medium"
 
 
+def test_create_stock_refreshes_missing_basic_info(tmp_path, monkeypatch):
+    def fake_provider_call(name, *args, **kwargs):
+        if name == "get_stock_basic":
+            return {
+                "source": "stock_basic",
+                "data": [
+                    {
+                        "ts_code": "000001.SZ",
+                        "symbol": "000001",
+                        "name": "平安银行",
+                        "industry": "银行",
+                        "area": "深圳",
+                        "list_date": "19910403",
+                    }
+                ],
+                "errors": [],
+            }
+        if name == "get_stock_daily_basic":
+            return {
+                "source": "daily_basic",
+                "data": [
+                    {
+                        "ts_code": "000001.SZ",
+                        "trade_date": "20260520",
+                        "close": 10,
+                        "total_share": 100,
+                        "pe_ttm": 5,
+                    }
+                ],
+                "errors": [],
+            }
+        if name == "get_stock_industry_classification":
+            return {
+                "source": "sw_industry",
+                "data": [
+                    {
+                        "ts_code": "000001.SZ",
+                        "l1_code": "801780.SI",
+                        "l1_name": "银行",
+                        "l2_code": "801782.SI",
+                        "l2_name": "股份制银行",
+                        "l3_code": "851911.SI",
+                        "l3_name": "股份制银行",
+                    }
+                ],
+                "errors": [],
+            }
+        raise AssertionError(f"Unexpected provider call: {name}")
+
+    monkeypatch.setattr("app.api.stocks.provider_manager.call", fake_provider_call)
+    engine = create_engine(f"sqlite:///{tmp_path / 'stocks.sqlite3'}")
+    SQLModel.metadata.create_all(engine)
+    user = User(id=1, username="test", password_hash="hash")
+    payload = StockCreate(
+        ts_code="000001.SZ",
+        symbol="000001",
+        name="平安银行",
+        market=Market.SZSE,
+    )
+
+    with Session(engine) as session:
+        stock = create_stock(payload, session, user)
+
+    assert stock.industry == "银行"
+    assert stock.area == "深圳"
+    assert stock.sw_l1_name == "银行"
+    assert stock.sw_l2_name == "股份制银行"
+    assert stock.sw_l3_name == "股份制银行"
+    assert stock.shares_outstanding == 1_000_000
+    assert stock.eps_ttm == 2
+    assert stock.fundamentals_updated_at is not None
+    assert stock.fundamentals_updated_at.date() == date(2026, 5, 20)
+
+
 def test_create_existing_stock_repairs_missing_watchlist_item(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'stocks.sqlite3'}")
     SQLModel.metadata.create_all(engine)

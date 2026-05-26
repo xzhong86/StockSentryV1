@@ -611,8 +611,9 @@ export function updateRealtimeQuoteCacheConfig(enabled: boolean) {
   });
 }
 
-export function refreshStockBasicInfo() {
-  return request<StockBasicInfoRefreshResult>("/stocks/basic-info/refresh", {
+export function refreshStockBasicInfo(stockId?: number) {
+  const path = stockId ? `/stocks/${stockId}/basic-info/refresh` : "/stocks/basic-info/refresh";
+  return request<StockBasicInfoRefreshResult>(path, {
     method: "POST"
   });
 }

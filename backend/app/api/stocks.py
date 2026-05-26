@@ -56,6 +56,7 @@ def create_stock(
     ).first()
     if existing:
         _get_or_create_watchlist_item(session, existing.id, current_user.id)
+        _try_refresh_created_stock_basic_info(session, existing)
         return existing
 
     stock = Stock(**payload.model_dump(), user_id=current_user.id)
@@ -63,6 +64,7 @@ def create_stock(
     session.commit()
     session.refresh(stock)
     _get_or_create_watchlist_item(session, stock.id, current_user.id)
+    _try_refresh_created_stock_basic_info(session, stock)
     return stock
 
 
@@ -132,55 +134,17 @@ def refresh_stock_basic_info(
     stocks = session.exec(
         select(Stock).where(Stock.user_id == current_user.id).order_by(Stock.id.desc())
     ).all()
-    provider_result = provider_manager.call("get_stock_basic")
-    basic_index = _build_stock_basic_index(provider_result["data"])
-    daily_basic_result = _fetch_daily_basic_index([stock.ts_code for stock in stocks])
-    sw_industry_result = _fetch_sw_industry_index([stock.ts_code for stock in stocks])
+    return _refresh_stock_basic_info_for_stocks(session, stocks)
 
-    updated = 0
-    unchanged = 0
-    missing = 0
-    now = utc_now()
 
-    for stock in stocks:
-        basic = basic_index.get(stock.ts_code) or basic_index.get(stock.symbol)
-        if not basic:
-            missing += 1
-            continue
-
-        changed = _apply_stock_basic_info(stock, basic)
-        daily_basic = daily_basic_result["index"].get(stock.ts_code)
-        if daily_basic:
-            changed = _apply_stock_fundamentals(stock, daily_basic) or changed
-        sw_industry = sw_industry_result["index"].get(stock.ts_code)
-        if sw_industry:
-            changed = _apply_stock_sw_industry(stock, sw_industry) or changed
-        if changed:
-            stock.updated_at = now
-            session.add(stock)
-            updated += 1
-        else:
-            unchanged += 1
-
-    if updated:
-        session.commit()
-
-    return StockBasicInfoRefreshResponse(
-        source=_join_sources(
-            provider_result["source"],
-            daily_basic_result["source"],
-            sw_industry_result["source"],
-        ),
-        total=len(stocks),
-        updated=updated,
-        unchanged=unchanged,
-        missing=missing,
-        errors=[
-            *provider_result["errors"],
-            *daily_basic_result["errors"],
-            *sw_industry_result["errors"],
-        ],
-    )
+@router.post("/{stock_id}/basic-info/refresh", response_model=StockBasicInfoRefreshResponse)
+def refresh_single_stock_basic_info(
+    stock_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = _get_user_stock(session, stock_id, current_user.id)
+    return _refresh_stock_basic_info_for_stocks(session, [stock])
 
 
 @router.get("/portfolio", response_model=list[StockPortfolioItem])
@@ -868,6 +832,81 @@ def _get_user_stock(session: Session, stock_id: int, user_id: int) -> Stock:
     if not stock or stock.user_id != user_id:
         raise HTTPException(status_code=404, detail="Stock not found")
     return stock
+
+
+def _try_refresh_created_stock_basic_info(session: Session, stock: Stock) -> None:
+    try:
+        _refresh_stock_basic_info_for_stocks(session, [stock])
+        session.refresh(stock)
+    except Exception as exc:  # noqa: BLE001 - creating a watchlist item should still succeed
+        logger.warning("Failed to refresh created stock basic info for %s: %s", stock.ts_code, exc)
+
+
+def _refresh_stock_basic_info_for_stocks(
+    session: Session,
+    stocks: list[Stock],
+) -> StockBasicInfoRefreshResponse:
+    try:
+        provider_result = provider_manager.call("get_stock_basic")
+    except Exception as exc:  # noqa: BLE001 - keep the response shape consistent with optional providers
+        provider_result = {
+            "source": None,
+            "data": [],
+            "errors": [{"source": "stock_basic", "error": str(exc)}],
+        }
+
+    basic_index = _build_stock_basic_index(provider_result["data"])
+    daily_basic_result = _fetch_daily_basic_index([stock.ts_code for stock in stocks])
+    sw_industry_result = _fetch_sw_industry_index([stock.ts_code for stock in stocks])
+
+    updated = 0
+    unchanged = 0
+    missing = 0
+    now = utc_now()
+
+    for stock in stocks:
+        basic = basic_index.get(stock.ts_code) or basic_index.get(stock.symbol)
+        changed = False
+        has_basic_info = basic is not None
+        if basic:
+            changed = _apply_stock_basic_info(stock, basic)
+
+        daily_basic = daily_basic_result["index"].get(stock.ts_code)
+        if daily_basic:
+            changed = _apply_stock_fundamentals(stock, daily_basic) or changed
+
+        sw_industry = sw_industry_result["index"].get(stock.ts_code)
+        if sw_industry:
+            changed = _apply_stock_sw_industry(stock, sw_industry) or changed
+
+        if changed:
+            stock.updated_at = now
+            session.add(stock)
+            updated += 1
+        elif has_basic_info or daily_basic or sw_industry:
+            unchanged += 1
+        else:
+            missing += 1
+
+    if updated:
+        session.commit()
+
+    return StockBasicInfoRefreshResponse(
+        source=_join_sources(
+            provider_result["source"],
+            daily_basic_result["source"],
+            sw_industry_result["source"],
+        ),
+        total=len(stocks),
+        updated=updated,
+        unchanged=unchanged,
+        missing=missing,
+        errors=[
+            *provider_result["errors"],
+            *daily_basic_result["errors"],
+            *sw_industry_result["errors"],
+        ],
+    )
 
 
 def _normalize_kline_records(records: list[dict[str, Any]]) -> list[KlinePoint]:
