@@ -1,9 +1,11 @@
-import { Activity, CheckCircle2, CircleAlert, Database, Loader2, Play } from "lucide-react";
+import { Activity, Bell, CheckCircle2, CircleAlert, Database, Loader2, Play } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import {
   listStocks,
+  runBarkNotificationDebug,
   runDataFetchDebug,
+  type BarkDebugResult,
   type DataFetchDebugResult,
   type DataFetchDebugTest,
   type Stock
@@ -38,8 +40,10 @@ export function DebugPage() {
   const [selectedStockId, setSelectedStockId] = useState<number | null>(null);
   const [days, setDays] = useState(30);
   const [result, setResult] = useState<DataFetchDebugResult | null>(null);
+  const [barkResult, setBarkResult] = useState<BarkDebugResult | null>(null);
   const [isLoadingStocks, setIsLoadingStocks] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
+  const [isSendingBark, setIsSendingBark] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -78,6 +82,25 @@ export function DebugPage() {
       setError(err instanceof Error ? err.message : "数据获取调试失败");
     } finally {
       setIsRunning(false);
+    }
+  }
+
+  async function handleBarkTest() {
+    setIsSendingBark(true);
+    setBarkResult(null);
+    setError(null);
+    try {
+      setBarkResult(await runBarkNotificationDebug());
+    } catch (err) {
+      setBarkResult({
+        ok: false,
+        sent: false,
+        title: "StockSentry Bark 测试",
+        message: "",
+        error: err instanceof Error ? err.message : "Bark 测试通知发送失败"
+      });
+    } finally {
+      setIsSendingBark(false);
     }
   }
 
@@ -146,6 +169,30 @@ export function DebugPage() {
           <p className="error-text">暂无股票，请先在关注池添加股票后再运行调试。</p>
         ) : null}
         {error ? <p className="error-text">{error}</p> : null}
+      </section>
+
+      <section className="panel debug-control-panel">
+        <div className="panel-title">
+          <h2>Bark 通知测试</h2>
+          <span>{barkResult ? (barkResult.sent ? "已发送" : "未发送") : "按当前通知配置发送"}</span>
+        </div>
+        <div className="debug-controls">
+          <button
+            className="primary-button debug-run-button"
+            disabled={isSendingBark}
+            type="button"
+            onClick={() => void handleBarkTest()}
+          >
+            {isSendingBark ? <Loader2 size={16} /> : <Bell size={16} />}
+            {isSendingBark ? "发送中" : "发送测试通知"}
+          </button>
+        </div>
+        {barkResult ? (
+          <div className={`config-state ${barkResult.ok ? "ready" : "missing"}`}>
+            {barkResult.ok ? <CheckCircle2 size={18} /> : <CircleAlert size={18} />}
+            <span>{barkResult.ok ? "Bark 测试通知已发送" : barkResult.error || "Bark 测试通知未发送"}</span>
+          </div>
+        ) : null}
       </section>
 
       {result ? (

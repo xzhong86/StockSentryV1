@@ -672,8 +672,8 @@ function MonitorSettingsDialog({ setting, latestRun, onClose }: MonitorSettingsD
             </div>
             <div className="monitor-setting-card">
               <span>通知方式</span>
-              <strong>扫描触发提醒</strong>
-              <p>自动扫描与立即扫描共用同一套监控引擎，产生新提醒时会按当前后端通知配置发送。</p>
+              <strong>重点关注 Bark 推送</strong>
+              <p>自动扫描与立即扫描共用同一套监控引擎；提醒记录会完整保留，只有达到重点关注分数线的股票会同步发送 Bark 通知。</p>
             </div>
             <div className="monitor-setting-card">
               <span>冷却去重</span>

@@ -157,6 +157,7 @@ export type ConfigStatus = {
   provider_sources: string[];
   realtime_quote_cache_enabled: boolean;
   tushare_rt_k_enabled: boolean;
+  bark_notification_enabled: boolean;
 };
 
 export type StockBasicInfoRefreshResult = {
@@ -355,6 +356,14 @@ export type DataFetchDebugResult = {
     days: number;
   };
   tests: DataFetchDebugTest[];
+};
+
+export type BarkDebugResult = {
+  ok: boolean;
+  sent: boolean;
+  title: string;
+  message: string;
+  error?: string | null;
 };
 
 export type AlertSeverity = "info" | "watch" | "warning" | "critical";
@@ -611,6 +620,13 @@ export function updateRealtimeQuoteCacheConfig(enabled: boolean) {
   });
 }
 
+export function updateBarkNotificationConfig(enabled: boolean) {
+  return request<ConfigStatus>("/config/bark-notification", {
+    method: "PATCH",
+    body: JSON.stringify({ enabled })
+  });
+}
+
 export function refreshStockBasicInfo(stockId?: number) {
   const path = stockId ? `/stocks/${stockId}/basic-info/refresh` : "/stocks/basic-info/refresh";
   return request<StockBasicInfoRefreshResult>(path, {
@@ -624,6 +640,12 @@ export function runDataFetchDebug(stockId?: number | null, days = 30) {
     params.set("stock_id", String(stockId));
   }
   return request<DataFetchDebugResult>(`/debug/data-fetch?${params.toString()}`);
+}
+
+export function runBarkNotificationDebug() {
+  return request<BarkDebugResult>("/debug/bark-notification", {
+    method: "POST"
+  });
 }
 
 export function recognizeBrokerScreenshot(

@@ -8,6 +8,7 @@ from sqlmodel import Session, select
 from app.api.deps import get_current_user
 from app.core.database import get_session
 from app.models import Stock, User
+from app.notifications.bark import BarkNotifier
 from app.providers.manager import provider_manager
 
 router = APIRouter(prefix="/debug", tags=["debug"])
@@ -83,6 +84,31 @@ def debug_data_fetch(
             "days": days,
         },
         "tests": [stock_basic, daily_quotes, daily_basic, realtime_quotes],
+    }
+
+
+@router.post("/bark-notification")
+async def debug_bark_notification(
+    _current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    title = "StockSentry Bark 测试"
+    message = "这是一条来自调试页面的 Bark 测试通知。"
+    try:
+        sent = await BarkNotifier().send(title, message)
+    except Exception as exc:  # noqa: BLE001 - debug endpoint should return notification failure details
+        return {
+            "ok": False,
+            "sent": False,
+            "title": title,
+            "message": message,
+            "error": str(exc),
+        }
+    return {
+        "ok": sent,
+        "sent": sent,
+        "title": title,
+        "message": message,
+        "error": None if sent else "Bark 通知未发送，请检查开关和 BARK_DEVICE_KEY 配置。",
     }
 
 

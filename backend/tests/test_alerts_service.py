@@ -20,8 +20,8 @@ from app.monitor.rules import (
     _evaluate_new_extreme,
     _target_stock_ids,
 )
-from app.monitor.service import MonitorService
-from app.models import Holding, MonitorFocus, Stock, WatchlistItem
+from app.monitor.service import MonitorService, _focus_alert_events
+from app.models import AlertEvent, Holding, MonitorFocus, Stock, WatchlistItem
 from app.models.enums import AlertSeverity, AttentionLevel, Market
 
 
@@ -311,6 +311,22 @@ def test_refresh_focus_items_applies_attention_level_score_multiplier(tmp_path):
     assert items[0].raw_context["score_multiplier"]["key"] == "high"
     assert items[0].raw_context["score_breakdown"]["raw_score"] == 58
     assert items[0].raw_context["score_breakdown"]["adjusted_score"] == 52.2
+
+
+def test_focus_alert_events_only_returns_focus_stock_events():
+    events = [
+        AlertEvent(stock_id=1, title="重点股票", message="重点股票提醒"),
+        AlertEvent(stock_id=2, title="普通股票", message="普通股票提醒"),
+        AlertEvent(stock_id=None, title="无股票", message="无股票提醒"),
+    ]
+    focus_items = [
+        MonitorFocus(user_id=1, stock_id=1, raw_context={"is_focus": True}),
+        MonitorFocus(user_id=1, stock_id=2, raw_context={"is_focus": False}),
+    ]
+
+    filtered = _focus_alert_events(events, focus_items)
+
+    assert filtered == [events[0]]
 
 
 def _history(closes: list[float]) -> list[KlinePoint]:

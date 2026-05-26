@@ -13,6 +13,7 @@ class ConfigStatusResponse(SQLModel):
     provider_sources: list[str]
     realtime_quote_cache_enabled: bool
     tushare_rt_k_enabled: bool
+    bark_notification_enabled: bool
 
 
 class RuntimeSwitchConfigUpdate(SQLModel):

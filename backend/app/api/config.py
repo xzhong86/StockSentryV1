@@ -5,6 +5,7 @@ from app.api.deps import get_current_user
 from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.runtime_config import (
+    BARK_NOTIFICATION_SETTING_KEY,
     REALTIME_QUOTE_CACHE_SETTING_KEY,
     TUSHARE_RT_K_SETTING_KEY,
     get_system_setting_value,
@@ -58,11 +59,26 @@ def update_realtime_quote_cache_config(
     return _build_config_status(session)
 
 
+@router.patch("/bark-notification", response_model=ConfigStatusResponse)
+def update_bark_notification_config(
+    payload: RuntimeSwitchConfigUpdate,
+    _current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> ConfigStatusResponse:
+    set_system_setting_value(
+        session,
+        BARK_NOTIFICATION_SETTING_KEY,
+        {"enabled": payload.enabled, "source": "frontend"},
+    )
+    return _build_config_status(session)
+
+
 def _build_config_status(session: Session) -> ConfigStatusResponse:
     settings = get_settings()
     provider_sources = _parse_provider_sources(settings.provider_sources)
     tushare_rt_k_enabled = _effective_tushare_rt_k_enabled(session, settings.tushare_rt_k_enabled)
     realtime_quote_cache_enabled = _effective_realtime_quote_cache_enabled(session)
+    bark_notification_enabled = _effective_bark_notification_enabled(session)
     email_configured = all(
         [
             settings.smtp_host,
@@ -139,8 +155,12 @@ def _build_config_status(session: Session) -> ConfigStatusResponse:
             ConfigStatusItem(
                 key="bark_device_key",
                 label="Bark 通知",
-                configured=bool(settings.bark_device_key),
-                detail="服务端环境变量 BARK_DEVICE_KEY",
+                configured=bool(settings.bark_device_key) and bark_notification_enabled,
+                detail=_bark_config_detail(
+                    bool(settings.bark_device_key),
+                    bark_notification_enabled,
+                    settings.bark_server_url,
+                ),
             ),
             ConfigStatusItem(
                 key="smtp",
@@ -152,6 +172,7 @@ def _build_config_status(session: Session) -> ConfigStatusResponse:
         provider_sources=provider_sources,
         realtime_quote_cache_enabled=realtime_quote_cache_enabled,
         tushare_rt_k_enabled=tushare_rt_k_enabled,
+        bark_notification_enabled=bark_notification_enabled,
     )
 
 
@@ -167,3 +188,18 @@ def _effective_realtime_quote_cache_enabled(session: Session) -> bool:
     if not isinstance(setting, dict) or "enabled" not in setting:
         return True
     return parse_bool_setting(setting["enabled"], True)
+
+
+def _effective_bark_notification_enabled(session: Session) -> bool:
+    setting = get_system_setting_value(session, BARK_NOTIFICATION_SETTING_KEY)
+    if not isinstance(setting, dict) or "enabled" not in setting:
+        return True
+    return parse_bool_setting(setting["enabled"], True)
+
+
+def _bark_config_detail(has_device_key: bool, enabled: bool, server_url: str) -> str:
+    if not enabled:
+        return "已停用，可在通知设置中开启"
+    if not has_device_key:
+        return "缺少服务端环境变量 BARK_DEVICE_KEY"
+    return f"已开启，服务端：{server_url}"

@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     import_ai_model: str | None = None
 
     bark_device_key: str | None = None
+    bark_server_url: str = "https://api.day.app"
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_username: str | None = None

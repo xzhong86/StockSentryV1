@@ -8,6 +8,7 @@ from app.models.base import utc_now
 
 TUSHARE_RT_K_SETTING_KEY = "tushare_rt_k_enabled"
 REALTIME_QUOTE_CACHE_SETTING_KEY = "realtime_quote_cache_enabled"
+BARK_NOTIFICATION_SETTING_KEY = "bark_notification_enabled"
 
 
 def get_tushare_rt_k_enabled(default: bool = False) -> bool:
@@ -24,6 +25,15 @@ def get_realtime_quote_cache_enabled(default: bool = True) -> bool:
         with Session(engine) as session:
             value = get_system_setting_value(session, REALTIME_QUOTE_CACHE_SETTING_KEY)
     except Exception:  # noqa: BLE001 - runtime config should not break provider fallback
+        return default
+    return _bool_setting(value, default)
+
+
+def get_bark_notification_enabled(default: bool = True) -> bool:
+    try:
+        with Session(engine) as session:
+            value = get_system_setting_value(session, BARK_NOTIFICATION_SETTING_KEY)
+    except Exception:  # noqa: BLE001 - notification config should not break alert scans
         return default
     return _bool_setting(value, default)
 

@@ -148,11 +148,11 @@ class MonitorService:
             self.session.commit()
             for event in created_events:
                 self.session.refresh(event)
-            if send_notifications:
-                await self._send_bark_notifications(created_events)
 
         focus_items = self._refresh_focus_items(user_id, run.id, stocks, candidates, settings, holdings, watch_items)
         focus_count = sum(1 for item in focus_items if item.raw_context.get("is_focus") is True)
+        if created_events and send_notifications:
+            await self._send_bark_notifications(_focus_alert_events(created_events, focus_items))
 
         run.status = "completed"
         run.finished_at = utc_now()
@@ -265,6 +265,19 @@ class MonitorService:
 
 
 AlertMonitor = MonitorService
+
+
+def _focus_alert_events(events: list[AlertEvent], focus_items: list[MonitorFocus]) -> list[AlertEvent]:
+    focus_stock_ids = {
+        item.stock_id
+        for item in focus_items
+        if item.raw_context.get("is_focus") is True
+    }
+    return [
+        event
+        for event in events
+        if event.stock_id is not None and event.stock_id in focus_stock_ids
+    ]
 
 
 def _candidate_to_event(user_id: int, run_id: int | None, candidate: MonitorCandidate) -> AlertEvent:
