@@ -122,7 +122,7 @@ class AkShareProvider(MarketDataProvider):
 
         if not isinstance(records, list):
             return None
-        if now - fetched_at > _realtime_cache_ttl(now):
+        if not _realtime_cache_is_fresh(fetched_at, now):
             return None
         return records
 
@@ -158,10 +158,31 @@ class AkShareProvider(MarketDataProvider):
         raise NotImplementedError("AkShare announcement adapter is not configured yet")
 
 
-def _realtime_cache_ttl(now: datetime) -> timedelta:
-    if _is_weekday(now) and TRADING_START <= now.time() <= TRADING_END:
+def _realtime_cache_is_fresh(fetched_at: datetime, now: datetime) -> bool:
+    if now < fetched_at:
+        return False
+    if _crossed_realtime_session_boundary(fetched_at, now):
+        return False
+    return now - fetched_at <= _realtime_cache_ttl(fetched_at)
+
+
+def _crossed_realtime_session_boundary(fetched_at: datetime, now: datetime) -> bool:
+    if fetched_at.date() != now.date() or not _is_weekday(now):
+        return False
+
+    now_time = now.time()
+    fetched_time = fetched_at.time()
+    if TRADING_START <= now_time <= TRADING_END and fetched_time < TRADING_START:
+        return True
+    if now_time > TRADING_END and fetched_time < TRADING_END:
+        return True
+    return False
+
+
+def _realtime_cache_ttl(fetched_at: datetime) -> timedelta:
+    if _is_weekday(fetched_at) and TRADING_START <= fetched_at.time() <= TRADING_END:
         return REALTIME_TRADING_TTL
-    if _is_weekday(now):
+    if _is_weekday(fetched_at):
         return REALTIME_WEEKDAY_CLOSED_TTL
     return REALTIME_WEEKEND_TTL
 

@@ -113,6 +113,55 @@ def test_realtime_quotes_refresh_after_trading_ttl_expires(tmp_path):
     assert second == [{"代码": "000001", "最新价": 2.0}]
 
 
+def test_realtime_quotes_refresh_once_after_market_close(tmp_path):
+    provider = AkShareProvider()
+    provider._realtime_spot_cache_path = tmp_path / "akshare_realtime.json"
+    current_time = datetime(2026, 5, 19, 14, 59, tzinfo=MARKET_TZ)
+    provider._now = lambda: current_time
+    calls = 0
+
+    def fake_fetch():
+        nonlocal calls
+        calls += 1
+        return [{"代码": "000001", "最新价": float(calls)}]
+
+    provider._fetch_realtime_spot_records = fake_fetch
+
+    first = provider.get_realtime_quotes(["000001.SZ"])
+    current_time = datetime(2026, 5, 19, 15, 1, tzinfo=MARKET_TZ)
+    second = provider.get_realtime_quotes(["000001.SZ"])
+    current_time = datetime(2026, 5, 19, 15, 30, tzinfo=MARKET_TZ)
+    third = provider.get_realtime_quotes(["000001.SZ"])
+
+    assert calls == 2
+    assert first == [{"代码": "000001", "最新价": 1.0}]
+    assert second == [{"代码": "000001", "最新价": 2.0}]
+    assert third == [{"代码": "000001", "最新价": 2.0}]
+
+
+def test_realtime_quotes_refresh_at_market_open_after_premarket_cache(tmp_path):
+    provider = AkShareProvider()
+    provider._realtime_spot_cache_path = tmp_path / "akshare_realtime.json"
+    current_time = datetime(2026, 5, 19, 9, 0, tzinfo=MARKET_TZ)
+    provider._now = lambda: current_time
+    calls = 0
+
+    def fake_fetch():
+        nonlocal calls
+        calls += 1
+        return [{"代码": "000001", "最新价": float(calls)}]
+
+    provider._fetch_realtime_spot_records = fake_fetch
+
+    first = provider.get_realtime_quotes(["000001.SZ"])
+    current_time = datetime(2026, 5, 19, 9, 31, tzinfo=MARKET_TZ)
+    second = provider.get_realtime_quotes(["000001.SZ"])
+
+    assert calls == 2
+    assert first == [{"代码": "000001", "最新价": 1.0}]
+    assert second == [{"代码": "000001", "最新价": 2.0}]
+
+
 def test_realtime_quotes_reuse_weekday_closed_cache_for_20_hours(tmp_path):
     provider = AkShareProvider()
     provider._realtime_spot_cache_path = tmp_path / "akshare_realtime.json"
