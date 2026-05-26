@@ -102,6 +102,15 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
     try {
       await deleteStock(stock.id);
       setStocks((current) => current.filter((item) => item.id !== stock.id));
+      setCandidate((current) => {
+        if (!current) {
+          return current;
+        }
+        if (current.id && current.id === stock.id) {
+          return null;
+        }
+        return current.ts_code === stock.ts_code || current.symbol === stock.symbol ? null : current;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "删除股票失败");
     } finally {
@@ -145,6 +154,52 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
       return stock.ts_code === candidate.ts_code || stock.symbol === candidate.symbol;
     });
   }, [candidate, stocks]);
+  const candidateStock = useMemo(() => {
+    if (!candidate || !isCandidateInWatchlist) {
+      return null;
+    }
+    return (
+      stocks.find((stock) => {
+        if (candidate.id && stock.id === candidate.id) {
+          return true;
+        }
+        return stock.ts_code === candidate.ts_code || stock.symbol === candidate.symbol;
+      }) ?? candidate
+    );
+  }, [candidate, isCandidateInWatchlist, stocks]);
+
+  function renderStockActions(stock: Stock) {
+    return (
+      <>
+        <button
+          className="secondary-button table-action"
+          disabled={!stock.id}
+          title="查看和编辑股票信息"
+          onClick={() => setProfileStock(stock)}
+          type="button"
+        >
+          <FilePenLine size={15} />
+          信息
+        </button>
+        <button
+          className="secondary-button table-action"
+          disabled={!stock.id}
+          onClick={() => stock.id && onViewStock?.(stock.id)}
+          type="button"
+        >
+          查看
+        </button>
+        <button
+          className="danger-button"
+          disabled={!stock.id || deletingId === stock.id}
+          onClick={() => void handleDelete(stock)}
+          type="button"
+        >
+          {deletingId === stock.id ? "删除中" : "删除"}
+        </button>
+      </>
+    );
+  }
 
   return (
     <>
@@ -181,17 +236,18 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
               <div><dt>地区</dt><dd>{candidate.area || "-"}</dd></div>
             </dl>
             <div className="candidate-actions">
-              <button className="secondary-button" type="button" onClick={() => setCandidate(null)}>
-                取消
-              </button>
-              <button
-                className="primary-button"
-                disabled={isSaving || isCandidateInWatchlist}
-                type="button"
-                onClick={handleConfirm}
-              >
-                {isCandidateInWatchlist ? "已关注" : "确认添加"}
-              </button>
+              {candidateStock ? (
+                renderStockActions(candidateStock)
+              ) : (
+                <>
+                  <button className="secondary-button" type="button" onClick={() => setCandidate(null)}>
+                    取消
+                  </button>
+                  <button className="primary-button" disabled={isSaving} type="button" onClick={handleConfirm}>
+                    确认添加
+                  </button>
+                </>
+              )}
             </div>
           </article>
         ) : null}
@@ -246,34 +302,7 @@ export function WatchlistPage({ onViewStock }: WatchlistPageProps) {
                 <td>{stock.focus_type || "-"}</td>
                 <td>{stock.industry || "-"}</td>
                 <td>{stock.area || "-"}</td>
-                <td>
-                  <button
-                    className="secondary-button table-action"
-                    disabled={!stock.id}
-                    title="查看和编辑股票信息"
-                    onClick={() => setProfileStock(stock)}
-                    type="button"
-                  >
-                    <FilePenLine size={15} />
-                    信息
-                  </button>
-                  <button
-                    className="secondary-button table-action"
-                    disabled={!stock.id}
-                    onClick={() => stock.id && onViewStock?.(stock.id)}
-                    type="button"
-                  >
-                    查看
-                  </button>
-                  <button
-                    className="danger-button"
-                    disabled={!stock.id || deletingId === stock.id}
-                    onClick={() => void handleDelete(stock)}
-                    type="button"
-                  >
-                    {deletingId === stock.id ? "删除中" : "删除"}
-                  </button>
-                </td>
+                <td>{renderStockActions(stock)}</td>
               </tr>
             ))}
             {!isLoading && stocks.length === 0 ? (
