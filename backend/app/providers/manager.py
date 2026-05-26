@@ -17,7 +17,7 @@ from app.providers.tushare_provider import TushareProvider
 DAILY_BASIC_CACHE_LOOKBACK_DAYS = 45
 PROVIDER_FAILURE_TTL_SECONDS = 60
 REALTIME_TRADING_TTL_SECONDS = 5 * 60
-REALTIME_CLOSED_TTL_SECONDS = 20 * 60 * 60
+REALTIME_CLOSED_TTL_SECONDS = 1 * 60 * 60
 A_SHARE_TRADING_SESSIONS = (
     (time(9, 30), time(11, 30)),
     (time(13, 0), time(15, 0)),

@@ -364,7 +364,7 @@ def get_stock_snapshot(
     metrics = _build_derived_metrics(stock, quote)
     _record_timing(timings, "build_metrics", lap_start)
 
-    logger.warning(
+    logger.debug(
         "stock_snapshot_timing stock_id=%s ts_code=%s total_ms=%.2f timings_ms=%s "
         "history_source=%s realtime_enabled=%s realtime_source=%s points=%s errors=%s",
         stock_id,
