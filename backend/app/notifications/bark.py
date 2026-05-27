@@ -1,10 +1,12 @@
 import httpx
+import logging
 
 from app.core.config import get_settings
 from app.core.runtime_config import get_bark_notification_enabled
 
 BARK_TITLE_PREFIX = "股市守望者："
 BARK_GROUP = "stock-sentry"
+logger = logging.getLogger(__name__)
 
 
 class BarkNotificationError(RuntimeError):
@@ -22,6 +24,7 @@ class BarkNotifier:
             return False
         url = f"{self.settings.bark_server_url.rstrip('/')}/push"
         payload = _build_bark_payload(self.settings.bark_device_key, title, message, self.settings.bark_icon_url)
+        logger.info("Sending Bark notification payload: %s", _redact_bark_payload(payload))
         async with httpx.AsyncClient(timeout=10) as client:
             response = await client.post(url, json=payload)
         if response.is_error:
@@ -43,6 +46,10 @@ def _build_bark_payload(device_key: str, title: str, message: str, icon_url: str
 
 def _format_bark_title(title: str) -> str:
     return title if title.startswith(BARK_TITLE_PREFIX) else f"{BARK_TITLE_PREFIX}{title}"
+
+
+def _redact_bark_payload(payload: dict[str, str]) -> dict[str, str]:
+    return {**payload, "device_key": "[BARK_DEVICE_KEY]"} if "device_key" in payload else payload
 
 
 def _format_bark_error(response: httpx.Response) -> str:

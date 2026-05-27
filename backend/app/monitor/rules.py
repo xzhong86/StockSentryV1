@@ -34,7 +34,7 @@ DEFAULT_MONITOR_SETTINGS: dict[str, Any] = {
     "near_52_week_extreme_thresholds": [3, 5, 7],
     "history_lookback_days": 370,
     "ai_summary_enabled": False,
-    "price_anchor_offsets": [-0.1, 0, 0.05, 0.1, 0.2, 0.5],
+    "price_anchor_offsets": [-0.1, 0.01, 0.05, 0.1, 0.2, 0.5],
     "price_anchor_multipliers": [1.2, 1.0, 0.9, 0.8, 0.7, 0.5, 0.3],
     "price_anchor_default_multiplier": 0.7,
     "focus_score_multipliers": {
