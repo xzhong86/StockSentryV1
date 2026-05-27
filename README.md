@@ -75,6 +75,7 @@ OPENAI_BASE_URL=https://api.openai.com/v1
 OPENAI_MODEL=gpt-4.1-mini
 BARK_DEVICE_KEY=your_bark_device_key
 BARK_SERVER_URL=https://api.day.app
+BARK_ICON_URL=https://example.com/stock-sentry-robot.png
 SMTP_HOST=smtp.example.com
 SMTP_USERNAME=name@example.com
 SMTP_PASSWORD=your_password

@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     bark_device_key: str | None = None
     bark_server_url: str = "https://api.day.app"
+    bark_icon_url: str | None = None
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_username: str | None = None
