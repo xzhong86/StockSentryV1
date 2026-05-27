@@ -30,6 +30,7 @@ def _apply_sqlite_compat_migrations() -> None:
         "alertevent",
         "monitorrun",
         "monitorfocus",
+        "monitorscansnapshot",
         "monitorsetting",
         "report",
         "systemsetting",

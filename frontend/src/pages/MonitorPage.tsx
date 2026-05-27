@@ -5,8 +5,10 @@ import {
   getMonitorSetting,
   listMonitorFocus,
   listMonitorRuns,
+  listMonitorSnapshots,
   MonitorFocus,
   MonitorRun,
+  MonitorScanSnapshot,
   MonitorSetting,
   scanAlerts,
   updateMonitorSetting
@@ -149,11 +151,13 @@ type MonitorPageProps = {
 export function MonitorPage({ onViewStock }: MonitorPageProps) {
   const [focusItems, setFocusItems] = useState<MonitorFocus[]>([]);
   const [runs, setRuns] = useState<MonitorRun[]>([]);
+  const [snapshots, setSnapshots] = useState<MonitorScanSnapshot[]>([]);
   const [setting, setSetting] = useState<MonitorSetting | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isScanning, setIsScanning] = useState(false);
   const [isRuleDialogOpen, setIsRuleDialogOpen] = useState(false);
   const [isMonitorSettingsOpen, setIsMonitorSettingsOpen] = useState(false);
+  const [selectedSnapshot, setSelectedSnapshot] = useState<MonitorScanSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<AlertScanResult | null>(null);
 
@@ -161,13 +165,15 @@ export function MonitorPage({ onViewStock }: MonitorPageProps) {
     setIsLoading(true);
     setError(null);
     try {
-      const [nextFocusItems, nextRuns, nextSetting] = await Promise.all([
+      const [nextFocusItems, nextRuns, nextSnapshots, nextSetting] = await Promise.all([
         listMonitorFocus(),
-        listMonitorRuns(10),
+        listMonitorRuns(100),
+        listMonitorSnapshots(100),
         getMonitorSetting()
       ]);
       setFocusItems(nextFocusItems);
       setRuns(nextRuns);
+      setSnapshots(nextSnapshots);
       setSetting(nextSetting);
     } catch (err) {
       setError(err instanceof Error ? err.message : "加载监控数据失败");
@@ -198,6 +204,12 @@ export function MonitorPage({ onViewStock }: MonitorPageProps) {
   const latestRun = scanResult?.run ?? runs[0] ?? null;
   const focusOnlyItems = focusItems.filter((item) => item.is_focus);
   const secondaryScanItems = focusItems.filter((item) => !item.is_focus);
+  const snapshotsByRunId = new Map<number, MonitorScanSnapshot>(
+    snapshots
+      .filter((snapshot): snapshot is MonitorScanSnapshot & { run_id: number } => typeof snapshot.run_id === "number")
+      .map((snapshot) => [snapshot.run_id, snapshot])
+  );
+  const displayRuns = getDisplayMonitorRuns(runs);
 
   return (
     <>
@@ -269,19 +281,32 @@ export function MonitorPage({ onViewStock }: MonitorPageProps) {
       <section className="panel">
         <div className="panel-title">
           <h2>扫描记录</h2>
-          <span>{runs.length} 次</span>
+          <span>{displayRuns.length} 次</span>
         </div>
         <div className="stack">
-          {runs.map((run) => (
-            <article className="alert-row info" key={run.id}>
-              <strong>{formatDateTime(run.started_at)} · {run.status}</strong>
-              <span>
-                新增 {run.created_events} 条，重点关注 {run.focus_count} 只，数据源 {run.source}
-              </span>
-              <small>股票 {run.checked_stocks} · 持仓 {run.checked_holdings} · 关注池 {run.checked_watchlist}</small>
-            </article>
-          ))}
-          {runs.length === 0 && !isLoading ? <div className="empty-state">暂无扫描记录</div> : null}
+          {displayRuns.map((run) => {
+            const snapshot = snapshotsByRunId.get(run.id);
+            return (
+              <article className="alert-row info monitor-run-row" key={run.id}>
+                <div>
+                  <strong>{formatDateTime(run.started_at)} · {run.status}</strong>
+                  <span>
+                    新增 {run.created_events} 条，重点关注 {run.focus_count} 只，数据源 {run.source}
+                  </span>
+                  <small>股票 {run.checked_stocks} · 持仓 {run.checked_holdings} · 关注池 {run.checked_watchlist}</small>
+                </div>
+                <button
+                  className="secondary-button monitor-run-view-button"
+                  disabled={!snapshot}
+                  onClick={() => snapshot && setSelectedSnapshot(snapshot)}
+                  type="button"
+                >
+                  查看
+                </button>
+              </article>
+            );
+          })}
+          {displayRuns.length === 0 && !isLoading ? <div className="empty-state">暂无扫描记录</div> : null}
         </div>
       </section>
 
@@ -300,6 +325,10 @@ export function MonitorPage({ onViewStock }: MonitorPageProps) {
           onClose={() => setIsMonitorSettingsOpen(false)}
         />
       ) : null}
+
+      {selectedSnapshot ? (
+        <MonitorSnapshotDialog snapshot={selectedSnapshot} onClose={() => setSelectedSnapshot(null)} />
+      ) : null}
     </>
   );
 }
@@ -308,6 +337,32 @@ type MonitorResultCardProps = {
   item: MonitorFocus;
   onViewStock?: (stockId: number) => void;
 };
+
+type MonitorSnapshotDialogProps = {
+  snapshot: MonitorScanSnapshot;
+  onClose: () => void;
+};
+
+function MonitorSnapshotDialog({ snapshot, onClose }: MonitorSnapshotDialogProps) {
+  return (
+    <div className="dialog-backdrop" role="presentation">
+      <section className="stock-profile-dialog monitor-snapshot-dialog" role="dialog" aria-modal="true" aria-label="扫描记录详情">
+        <header className="dialog-header">
+          <div>
+            <h2>扫描记录</h2>
+            <span>{formatDateTime(snapshot.scan_time)} · 运行 #{snapshot.run_id ?? "-"}</span>
+          </div>
+          <div className="dialog-header-actions">
+            <button className="secondary-button" onClick={onClose} type="button">关闭</button>
+          </div>
+        </header>
+        <div className="stock-profile-content monitor-snapshot-content">
+          <pre className="monitor-snapshot-text">{snapshot.summary_text || "该扫描记录暂无文本内容。"}</pre>
+        </div>
+      </section>
+    </div>
+  );
+}
 
 function MonitorResultCard({ item, onViewStock }: MonitorResultCardProps) {
   const [isScoreDialogOpen, setIsScoreDialogOpen] = useState(false);
@@ -977,6 +1032,38 @@ function formatDateTime(value: string) {
     hour: "2-digit",
     minute: "2-digit"
   }).format(parseBackendDate(value));
+}
+
+function getDisplayMonitorRuns(runs: MonitorRun[]) {
+  const todayKey = formatDateKey(new Date());
+  const seenPastDates = new Set<string>();
+  const displayRuns: MonitorRun[] = [];
+  for (const run of runs) {
+    const runDateKey = formatDateKey(parseBackendDate(run.started_at));
+    if (runDateKey === todayKey) {
+      displayRuns.push(run);
+      continue;
+    }
+    if (seenPastDates.has(runDateKey)) {
+      continue;
+    }
+    seenPastDates.add(runDateKey);
+    displayRuns.push(run);
+  }
+  return displayRuns;
+}
+
+function formatDateKey(value: Date) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(value);
+  const year = parts.find((part) => part.type === "year")?.value ?? "0000";
+  const month = parts.find((part) => part.type === "month")?.value ?? "00";
+  const day = parts.find((part) => part.type === "day")?.value ?? "00";
+  return `${year}-${month}-${day}`;
 }
 
 function parseBackendDate(value: string) {

@@ -231,6 +231,17 @@ class MonitorFocus(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utc_now, index=True)
 
 
+class MonitorScanSnapshot(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
+    run_id: int | None = Field(default=None, foreign_key="monitorrun.id", index=True)
+    scan_date: date = Field(default_factory=date.today, index=True)
+    scan_time: datetime = Field(default_factory=utc_now, index=True)
+    summary_text: str = ""
+    score_index: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    raw_context: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+
+
 class MonitorSetting(TimestampMixin, SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     user_id: int | None = Field(default=None, foreign_key="user.id", index=True)

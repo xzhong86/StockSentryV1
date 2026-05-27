@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date, timedelta
 
 from sqlmodel import Session, SQLModel, create_engine, select
@@ -21,7 +22,7 @@ from app.monitor.rules import (
     _target_stock_ids,
 )
 from app.monitor.service import MonitorService, _focus_alert_events
-from app.models import AlertEvent, Holding, MonitorFocus, Stock, WatchlistItem
+from app.models import AlertEvent, Holding, MonitorFocus, MonitorScanSnapshot, MonitorSetting, Stock, WatchlistItem
 from app.models.enums import AlertSeverity, AttentionLevel, Market
 
 
@@ -431,6 +432,53 @@ def test_focus_alert_events_only_returns_focus_stock_events():
     filtered = _focus_alert_events(events, focus_items)
 
     assert filtered == [events[0]]
+
+
+def test_scan_user_creates_events_only_for_new_or_higher_rule_scores(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{tmp_path / 'monitor.sqlite3'}")
+    SQLModel.metadata.create_all(engine)
+    price = {"value": 10.8}
+
+    def fake_fetch_quotes(ts_codes: list[str]):
+        return {
+            "source": "test",
+            "quotes": {ts_code: AlertQuote(price=price["value"], source="test") for ts_code in ts_codes},
+            "errors": [],
+        }
+
+    def fake_fetch_histories(stocks: list[Stock], lookback_days: int):
+        return {stock.id: [] for stock in stocks if stock.id is not None}, "test", []
+
+    monkeypatch.setattr("app.monitor.service._fetch_quotes", fake_fetch_quotes)
+    monkeypatch.setattr("app.monitor.service._fetch_histories", fake_fetch_histories)
+
+    with Session(engine) as session:
+        stock = Stock(user_id=1, ts_code="000001.SZ", symbol="000001", name="平安银行", market=Market.SZSE)
+        session.add(stock)
+        session.commit()
+        session.refresh(stock)
+        session.add(Holding(user_id=1, stock_id=stock.id, quantity=100, average_cost=12))
+        session.add(MonitorSetting(user_id=1, enabled=True, settings={"cooldown_minutes": 0}))
+        session.commit()
+
+        first = asyncio.run(MonitorService(session).scan_user(1, send_notifications=False))
+        second = asyncio.run(MonitorService(session).scan_user(1, send_notifications=False))
+        price["value"] = 10.0
+        third = asyncio.run(MonitorService(session).scan_user(1, send_notifications=False))
+
+        snapshots = session.exec(
+            select(MonitorScanSnapshot).order_by(MonitorScanSnapshot.scan_time.asc(), MonitorScanSnapshot.id.asc())
+        ).all()
+
+    assert len(first.created_events) == 1
+    assert len(second.created_events) == 0
+    assert len(third.created_events) == 1
+    assert len(snapshots) == 3
+    assert snapshots[1].raw_context["skipped_unchanged"] == 1
+    assert snapshots[1].summary_text.startswith("# 监控扫描记录")
+    assert snapshots[2].score_index["events"]["1:holding_cost_deviation:drop:8"]["score"] > snapshots[1].score_index[
+        "events"
+    ]["1:holding_cost_deviation:drop:8"]["score"]
 
 
 def _history(closes: list[float]) -> list[KlinePoint]:

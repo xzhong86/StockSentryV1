@@ -424,6 +424,17 @@ export type MonitorFocus = {
   updated_at: string;
 };
 
+export type MonitorScanSnapshot = {
+  id: number;
+  user_id?: number | null;
+  run_id?: number | null;
+  scan_date: string;
+  scan_time: string;
+  summary_text: string;
+  score_index: Record<string, unknown>;
+  raw_context: Record<string, unknown>;
+};
+
 export type MonitorSetting = {
   id: number;
   user_id?: number | null;
@@ -696,6 +707,12 @@ export function listMonitorFocus() {
 
 export function listMonitorRuns(limit = 20) {
   return request<MonitorRun[]>(`/alerts/monitor/runs?limit=${limit}`);
+}
+
+export function listMonitorSnapshots(limit = 20, dailyLatest = false) {
+  return request<MonitorScanSnapshot[]>(
+    `/alerts/monitor/snapshots?limit=${limit}&daily_latest=${dailyLatest ? "true" : "false"}`
+  );
 }
 
 export function getMonitorSetting() {

@@ -206,6 +206,11 @@ h2 {
   cursor: pointer;
 }
 
+.secondary-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .secondary-button svg,
 .primary-button svg,
 .danger-button svg {
@@ -408,6 +413,22 @@ td span,
 .alert-row small {
   color: #6a746a;
   font-size: 12px;
+}
+
+.monitor-run-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.monitor-run-row span {
+  display: block;
+  margin-top: 3px;
+}
+
+.monitor-run-view-button {
+  min-height: 34px;
+  padding: 0 12px;
 }
 
 .alert-rule-form {
@@ -2095,6 +2116,22 @@ textarea {
   padding: 18px;
 }
 
+.monitor-snapshot-dialog {
+  width: min(920px, 100%);
+}
+
+.monitor-snapshot-content {
+  background: #fbfcf8;
+}
+
+.monitor-snapshot-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #26352d;
+  font: 13px/1.65 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
 .profile-form {
   display: grid;
   gap: 16px;
@@ -2392,6 +2429,7 @@ textarea {
   .monitor-setting-grid,
   .monitor-rule-card,
   .monitor-target-groups,
+  .monitor-run-row,
   .candidate-card,
   .candidate-card dl {
     grid-template-columns: 1fr;

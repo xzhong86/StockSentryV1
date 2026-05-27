@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlmodel import Field, SQLModel
@@ -58,6 +58,17 @@ class MonitorFocusRead(SQLModel):
     reasons: list[str] = Field(default_factory=list)
     raw_context: dict[str, Any] = Field(default_factory=dict)
     updated_at: datetime
+
+
+class MonitorScanSnapshotRead(SQLModel):
+    id: int
+    user_id: int | None = None
+    run_id: int | None = None
+    scan_date: date
+    scan_time: datetime
+    summary_text: str
+    score_index: dict[str, Any] = Field(default_factory=dict)
+    raw_context: dict[str, Any] = Field(default_factory=dict)
 
 
 class MonitorSettingRead(SQLModel):

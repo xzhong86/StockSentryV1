@@ -3,7 +3,7 @@ from sqlmodel import Session, select
 
 from app.api.deps import get_current_user
 from app.core.database import get_session
-from app.models import AlertEvent, MonitorFocus, MonitorRun, MonitorSetting, Stock, User
+from app.models import AlertEvent, MonitorFocus, MonitorRun, MonitorScanSnapshot, MonitorSetting, Stock, User
 from app.models.base import utc_now
 from app.monitor.service import MonitorService
 from app.monitor.rules import (
@@ -18,6 +18,7 @@ from app.schemas.alerts import (
     AlertStockRef,
     MonitorFocusRead,
     MonitorRunRead,
+    MonitorScanSnapshotRead,
     MonitorSettingRead,
     MonitorSettingUpdate,
 )
@@ -85,6 +86,35 @@ def list_monitor_runs(
         .limit(safe_limit)
     ).all()
     return [_build_run_read(run) for run in runs]
+
+
+@router.get("/monitor/snapshots", response_model=list[MonitorScanSnapshotRead])
+def list_monitor_snapshots(
+    limit: int = 20,
+    daily_latest: bool = False,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    safe_limit = min(max(limit, 1), 100)
+    query_limit = 500 if daily_latest else safe_limit
+    snapshots = session.exec(
+        select(MonitorScanSnapshot)
+        .where(MonitorScanSnapshot.user_id == current_user.id)
+        .order_by(MonitorScanSnapshot.scan_time.desc(), MonitorScanSnapshot.id.desc())
+        .limit(query_limit)
+    ).all()
+    if daily_latest:
+        seen_dates = set()
+        daily_snapshots = []
+        for snapshot in snapshots:
+            if snapshot.scan_date in seen_dates:
+                continue
+            seen_dates.add(snapshot.scan_date)
+            daily_snapshots.append(snapshot)
+            if len(daily_snapshots) >= safe_limit:
+                break
+        snapshots = daily_snapshots
+    return [_build_snapshot_read(snapshot) for snapshot in snapshots]
 
 
 @router.get("/monitor/settings", response_model=MonitorSettingRead)
@@ -203,6 +233,19 @@ def _build_run_read(run: MonitorRun) -> MonitorRunRead:
         focus_count=run.focus_count,
         source=run.source,
         errors=run.errors,
+    )
+
+
+def _build_snapshot_read(snapshot: MonitorScanSnapshot) -> MonitorScanSnapshotRead:
+    return MonitorScanSnapshotRead(
+        id=snapshot.id or 0,
+        user_id=snapshot.user_id,
+        run_id=snapshot.run_id,
+        scan_date=snapshot.scan_date,
+        scan_time=snapshot.scan_time,
+        summary_text=snapshot.summary_text,
+        score_index=snapshot.score_index,
+        raw_context=snapshot.raw_context,
     )
 
 

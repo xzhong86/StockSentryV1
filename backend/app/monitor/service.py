@@ -4,7 +4,16 @@ from typing import Any
 
 from sqlmodel import Session, delete, select
 
-from app.models import AlertEvent, Holding, MonitorFocus, MonitorRun, MonitorSetting, Stock, WatchlistItem
+from app.models import (
+    AlertEvent,
+    Holding,
+    MonitorFocus,
+    MonitorRun,
+    MonitorScanSnapshot,
+    MonitorSetting,
+    Stock,
+    WatchlistItem,
+)
 from app.models.base import utc_now
 from app.models.enums import AlertSeverity
 from app.notifications.bark import BarkNotifier
@@ -52,15 +61,34 @@ class MonitorService:
     async def scan_user(self, user_id: int, send_notifications: bool = True) -> AlertScanResult:
         monitor_setting = _get_or_create_setting(self.session, user_id)
         settings = _merge_settings(monitor_setting)
+        previous_snapshot = _latest_scan_snapshot(self.session, user_id)
         run = MonitorRun(user_id=user_id, status="running")
         self.session.add(run)
         self.session.commit()
         self.session.refresh(run)
         if not monitor_setting.enabled:
             run.status = "disabled"
-            run.finished_at = utc_now()
+            finished_at = utc_now()
+            run.finished_at = finished_at
             run.source = "disabled"
             self.session.add(run)
+            self.session.add(
+                _build_scan_snapshot(
+                    user_id=user_id,
+                    run=run,
+                    candidates=[],
+                    focus_items=[],
+                    created_events=[],
+                    skipped_duplicates=0,
+                    skipped_unchanged=0,
+                    checked_stocks=0,
+                    checked_holdings=0,
+                    checked_watchlist=0,
+                    source=run.source,
+                    errors=[],
+                    scan_time=finished_at,
+                )
+            )
             self.session.commit()
             self.session.refresh(run)
             return AlertScanResult(
@@ -136,8 +164,13 @@ class MonitorService:
 
         created_events: list[AlertEvent] = []
         skipped_duplicates = 0
+        skipped_unchanged = 0
         cooldown_minutes = int(settings["cooldown_minutes"])
+        previous_score_index = previous_snapshot.score_index if previous_snapshot is not None else {}
         for candidate in candidates:
+            if not _is_new_scan_situation(candidate, previous_score_index):
+                skipped_unchanged += 1
+                continue
             if self._is_duplicate(user_id, candidate.fingerprint, cooldown_minutes):
                 skipped_duplicates += 1
                 continue
@@ -164,8 +197,9 @@ class MonitorService:
         if created_events and send_notifications:
             await self._send_bark_notifications(_focus_alert_events(created_events, focus_items))
 
+        finished_at = utc_now()
         run.status = "completed"
-        run.finished_at = utc_now()
+        run.finished_at = finished_at
         run.checked_stocks = len(stocks)
         run.checked_holdings = len(holdings)
         run.checked_watchlist = len(watch_items)
@@ -175,6 +209,23 @@ class MonitorService:
         run.source = _join_sources(quote_result["source"], history_source)
         run.errors = [*quote_result["errors"], *history_errors]
         self.session.add(run)
+        self.session.add(
+            _build_scan_snapshot(
+                user_id=user_id,
+                run=run,
+                candidates=candidates,
+                focus_items=focus_items,
+                created_events=created_events,
+                skipped_duplicates=skipped_duplicates,
+                skipped_unchanged=skipped_unchanged,
+                checked_stocks=len(stocks),
+                checked_holdings=len(holdings),
+                checked_watchlist=len(watch_items),
+                source=run.source,
+                errors=run.errors,
+                scan_time=finished_at,
+            )
+        )
         self.session.commit()
         self.session.refresh(run)
 
@@ -290,6 +341,136 @@ class MonitorService:
 
 
 AlertMonitor = MonitorService
+
+
+def _latest_scan_snapshot(session: Session, user_id: int) -> MonitorScanSnapshot | None:
+    return session.exec(
+        select(MonitorScanSnapshot)
+        .where(MonitorScanSnapshot.user_id == user_id)
+        .order_by(MonitorScanSnapshot.scan_time.desc(), MonitorScanSnapshot.id.desc())
+        .limit(1)
+    ).first()
+
+
+def _is_new_scan_situation(candidate: MonitorCandidate, previous_score_index: dict[str, Any] | None) -> bool:
+    events = previous_score_index.get("events") if isinstance(previous_score_index, dict) else None
+    if not isinstance(events, dict):
+        return True
+    previous = events.get(candidate.fingerprint)
+    if not isinstance(previous, dict):
+        return True
+    previous_score = _to_float(previous.get("score"))
+    if previous_score is None:
+        return True
+    return candidate.score > previous_score
+
+
+def _build_scan_snapshot(
+    *,
+    user_id: int,
+    run: MonitorRun,
+    candidates: list[MonitorCandidate],
+    focus_items: list[MonitorFocus],
+    created_events: list[AlertEvent],
+    skipped_duplicates: int,
+    skipped_unchanged: int,
+    checked_stocks: int,
+    checked_holdings: int,
+    checked_watchlist: int,
+    source: str,
+    errors: list[dict[str, str]],
+    scan_time,
+) -> MonitorScanSnapshot:
+    score_index = _scan_score_index(candidates)
+    raw_context = {
+        "status": run.status,
+        "checked_stocks": checked_stocks,
+        "checked_holdings": checked_holdings,
+        "checked_watchlist": checked_watchlist,
+        "candidate_count": len(candidates),
+        "created_event_count": len(created_events),
+        "skipped_duplicates": skipped_duplicates,
+        "skipped_unchanged": skipped_unchanged,
+        "focus_count": sum(1 for item in focus_items if item.raw_context.get("is_focus") is True),
+        "source": source,
+        "errors": errors,
+        "focus_items": [_snapshot_focus_item(item) for item in focus_items],
+    }
+    return MonitorScanSnapshot(
+        user_id=user_id,
+        run_id=run.id,
+        scan_date=scan_time.date(),
+        scan_time=scan_time,
+        summary_text=_scan_summary_text(scan_time, raw_context, candidates, focus_items, created_events),
+        score_index=score_index,
+        raw_context=raw_context,
+    )
+
+
+def _scan_score_index(candidates: list[MonitorCandidate]) -> dict[str, Any]:
+    events: dict[str, dict[str, Any]] = {}
+    for candidate in candidates:
+        events[candidate.fingerprint] = {
+            "score": round(candidate.score, 2),
+            "monitor_type": candidate.monitor_type,
+            "stock_id": candidate.stock.id,
+            "stock_name": candidate.stock.name,
+            "severity": candidate.severity,
+            "title": candidate.title,
+        }
+    return {"version": 1, "events": events}
+
+
+def _snapshot_focus_item(item: MonitorFocus) -> dict[str, Any]:
+    return {
+        "stock_id": item.stock_id,
+        "run_id": item.run_id,
+        "severity": item.severity,
+        "score": round(item.score, 2),
+        "event_count": item.event_count,
+        "is_focus": item.raw_context.get("is_focus") is True,
+        "reasons": item.reasons,
+    }
+
+
+def _scan_summary_text(
+    scan_time,
+    raw_context: dict[str, Any],
+    candidates: list[MonitorCandidate],
+    focus_items: list[MonitorFocus],
+    created_events: list[AlertEvent],
+) -> str:
+    lines = [
+        f"# 监控扫描记录 {scan_time:%Y-%m-%d %H:%M:%S}",
+        "",
+        f"- 状态：{raw_context['status']}",
+        f"- 数据源：{raw_context['source']}",
+        f"- 检查股票：{raw_context['checked_stocks']}，持仓：{raw_context['checked_holdings']}，关注：{raw_context['checked_watchlist']}",
+        f"- 触发规则：{raw_context['candidate_count']}，新增提醒：{raw_context['created_event_count']}",
+        f"- 非新情况跳过：{raw_context['skipped_unchanged']}，冷却跳过：{raw_context['skipped_duplicates']}",
+        f"- 重点关注：{raw_context['focus_count']}",
+    ]
+    if created_events:
+        lines.extend(["", "## 新增提醒"])
+        for event in created_events:
+            lines.append(f"- {event.title}（评分 {event.score:.2f}）：{event.message}")
+    if candidates:
+        lines.extend(["", "## 本次规则结果"])
+        for candidate in sorted(candidates, key=lambda item: item.score, reverse=True):
+            lines.append(
+                f"- {candidate.stock.name} {candidate.monitor_type} "
+                f"评分 {candidate.score:.2f}：{candidate.message}"
+            )
+    if focus_items:
+        lines.extend(["", "## 关注评分"])
+        for item in sorted(focus_items, key=lambda focus: focus.score, reverse=True):
+            focus_label = "重点关注" if item.raw_context.get("is_focus") is True else "普通记录"
+            lines.append(f"- 股票 {item.stock_id} {focus_label}，聚合评分 {item.score:.2f}，原因：{'；'.join(item.reasons)}")
+    if raw_context["errors"]:
+        lines.extend(["", "## 数据错误"])
+        for error in raw_context["errors"]:
+            lines.append(f"- {error.get('source', 'unknown')}: {error.get('error', '')}")
+    return "\n".join(lines)
 
 
 def _focus_alert_events(events: list[AlertEvent], focus_items: list[MonitorFocus]) -> list[AlertEvent]:
