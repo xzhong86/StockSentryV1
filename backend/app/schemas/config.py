@@ -18,3 +18,19 @@ class ConfigStatusResponse(SQLModel):
 
 class RuntimeSwitchConfigUpdate(SQLModel):
     enabled: bool
+
+
+class ImportAiConfigRead(SQLModel):
+    base_url: str | None = None
+    model: str | None = None
+    api_key_configured: bool
+    api_key_saved: bool
+    api_key_masked: str | None = None
+    source: str
+
+
+class ImportAiConfigUpdate(SQLModel):
+    base_url: str | None = None
+    model: str | None = None
+    api_key: str | None = None
+    clear_api_key: bool = False

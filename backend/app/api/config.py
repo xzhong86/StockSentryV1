@@ -6,10 +6,12 @@ from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.runtime_config import (
     BARK_NOTIFICATION_SETTING_KEY,
+    IMPORT_AI_CONFIG_SETTING_KEY,
     REALTIME_QUOTE_CACHE_SETTING_KEY,
     TUSHARE_RT_K_SETTING_KEY,
     get_system_setting_value,
     parse_bool_setting,
+    parse_text_setting,
     set_system_setting_value,
 )
 from app.models import User
@@ -17,6 +19,8 @@ from app.providers.manager import _parse_provider_sources
 from app.schemas.config import (
     ConfigStatusItem,
     ConfigStatusResponse,
+    ImportAiConfigRead,
+    ImportAiConfigUpdate,
     RuntimeSwitchConfigUpdate,
 )
 
@@ -29,6 +33,37 @@ def get_config_status(
     session: Session = Depends(get_session),
 ) -> ConfigStatusResponse:
     return _build_config_status(session)
+
+
+@router.get("/import-ai", response_model=ImportAiConfigRead)
+def get_import_ai_config(
+    _current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> ImportAiConfigRead:
+    return _build_import_ai_config(session)
+
+
+@router.patch("/import-ai", response_model=ImportAiConfigRead)
+def update_import_ai_config(
+    payload: ImportAiConfigUpdate,
+    _current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> ImportAiConfigRead:
+    current = get_system_setting_value(session, IMPORT_AI_CONFIG_SETTING_KEY)
+    current_config = current if isinstance(current, dict) else {}
+    api_key = (
+        None
+        if payload.clear_api_key
+        else parse_text_setting(payload.api_key) or parse_text_setting(current_config.get("api_key"))
+    )
+    next_config = {
+        "base_url": parse_text_setting(payload.base_url),
+        "model": parse_text_setting(payload.model),
+        "api_key": api_key,
+        "source": "frontend",
+    }
+    set_system_setting_value(session, IMPORT_AI_CONFIG_SETTING_KEY, next_config)
+    return _build_import_ai_config(session)
 
 
 @router.patch("/tushare-rt-k", response_model=ConfigStatusResponse)
@@ -79,6 +114,7 @@ def _build_config_status(session: Session) -> ConfigStatusResponse:
     tushare_rt_k_enabled = _effective_tushare_rt_k_enabled(session, settings.tushare_rt_k_enabled)
     realtime_quote_cache_enabled = _effective_realtime_quote_cache_enabled(session)
     bark_notification_enabled = _effective_bark_notification_enabled(session)
+    import_ai_config = _effective_import_ai_values(session)
     email_configured = all(
         [
             settings.smtp_host,
@@ -142,12 +178,12 @@ def _build_config_status(session: Session) -> ConfigStatusResponse:
             ConfigStatusItem(
                 key="import_ai",
                 label="信息导入识别模型",
-                configured=bool(settings.import_ai_api_key or settings.openai_api_key),
+                configured=bool(import_ai_config["api_key"]),
                 detail=(
-                    f"模型：{settings.import_ai_model or settings.openai_model}"
+                    f"模型：{import_ai_config['model']}"
                     + (
-                        f" / Base URL：{settings.import_ai_base_url or settings.openai_base_url}"
-                        if settings.import_ai_base_url or settings.openai_base_url
+                        f" / Base URL：{import_ai_config['base_url']}"
+                        if import_ai_config["base_url"]
                         else ""
                     )
                 ),
@@ -195,6 +231,42 @@ def _effective_bark_notification_enabled(session: Session) -> bool:
     if not isinstance(setting, dict) or "enabled" not in setting:
         return True
     return parse_bool_setting(setting["enabled"], True)
+
+
+def _build_import_ai_config(session: Session) -> ImportAiConfigRead:
+    values = _effective_import_ai_values(session)
+    return ImportAiConfigRead(
+        base_url=values["base_url"],
+        model=values["model"],
+        api_key_configured=bool(values["api_key"]),
+        api_key_saved=bool(values["runtime_api_key"]),
+        api_key_masked=_mask_secret(values["api_key"]),
+        source=values["source"],
+    )
+
+
+def _effective_import_ai_values(session: Session) -> dict[str, str | None]:
+    settings = get_settings()
+    runtime_config = get_system_setting_value(session, IMPORT_AI_CONFIG_SETTING_KEY)
+    runtime_config = runtime_config if isinstance(runtime_config, dict) else {}
+    runtime_key = parse_text_setting(runtime_config.get("api_key"))
+    runtime_base_url = parse_text_setting(runtime_config.get("base_url"))
+    runtime_model = parse_text_setting(runtime_config.get("model"))
+    return {
+        "api_key": runtime_key or settings.import_ai_api_key or settings.openai_api_key,
+        "runtime_api_key": runtime_key,
+        "base_url": runtime_base_url or settings.import_ai_base_url or settings.openai_base_url,
+        "model": runtime_model or settings.import_ai_model or settings.openai_model,
+        "source": "frontend" if runtime_key or runtime_base_url or runtime_model else "environment",
+    }
+
+
+def _mask_secret(value: str | None) -> str | None:
+    if not value:
+        return None
+    if len(value) <= 8:
+        return "*" * len(value)
+    return f"{value[:4]}...{value[-4:]}"
 
 
 def _bark_config_detail(has_device_key: bool, enabled: bool, server_url: str) -> str:

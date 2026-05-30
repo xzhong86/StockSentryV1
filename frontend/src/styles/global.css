@@ -1221,6 +1221,12 @@ td span {
   min-width: 120px;
 }
 
+.import-recognize-meta {
+  margin-top: 12px;
+  color: #4d584e;
+  font-size: 13px;
+}
+
 .import-preview-grid {
   display: grid;
   grid-template-columns: minmax(260px, 0.72fr) minmax(220px, 0.28fr);
@@ -1332,6 +1338,43 @@ td span {
 .import-state.skipped {
   background: #fff4f1;
   color: #a24b2a;
+}
+
+.import-ai-settings-dialog {
+  width: min(560px, 100%);
+}
+
+.import-ai-settings-form {
+  display: grid;
+  gap: 14px;
+  overflow: auto;
+  padding: 18px;
+}
+
+.import-ai-settings-form label {
+  margin-top: 0;
+}
+
+.import-ai-settings-form .dialog-error {
+  margin: 0;
+}
+
+.inline-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #4d584e;
+  font-size: 13px;
+}
+
+.inline-checkbox input {
+  width: 16px;
+  height: 16px;
+  min-height: auto;
+}
+
+.import-ai-clear-key {
+  margin-top: 0;
 }
 
 .debug-controls {

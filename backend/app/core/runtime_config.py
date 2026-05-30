@@ -9,6 +9,17 @@ from app.models.base import utc_now
 TUSHARE_RT_K_SETTING_KEY = "tushare_rt_k_enabled"
 REALTIME_QUOTE_CACHE_SETTING_KEY = "realtime_quote_cache_enabled"
 BARK_NOTIFICATION_SETTING_KEY = "bark_notification_enabled"
+IMPORT_AI_CONFIG_SETTING_KEY = "import_ai_config"
+
+
+def get_import_ai_config(default: dict[str, Any] | None = None) -> dict[str, Any]:
+    fallback = default or {}
+    try:
+        with Session(engine) as session:
+            value = get_system_setting_value(session, IMPORT_AI_CONFIG_SETTING_KEY)
+    except Exception:  # noqa: BLE001 - import AI config should fall back to environment settings
+        return fallback
+    return _dict_setting(value, fallback)
 
 
 def get_tushare_rt_k_enabled(default: bool = False) -> bool:
@@ -70,7 +81,20 @@ def parse_bool_setting(value: Any, default: bool) -> bool:
     return default
 
 
+def parse_text_setting(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
 def _bool_setting(value: Any, default: bool) -> bool:
     if not isinstance(value, dict) or "enabled" not in value:
         return default
     return parse_bool_setting(value["enabled"], default)
+
+
+def _dict_setting(value: Any, default: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        return default
+    return value

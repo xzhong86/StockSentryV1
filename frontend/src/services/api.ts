@@ -160,6 +160,15 @@ export type ConfigStatus = {
   bark_notification_enabled: boolean;
 };
 
+export type ImportAiConfig = {
+  base_url?: string | null;
+  model?: string | null;
+  api_key_configured: boolean;
+  api_key_saved: boolean;
+  api_key_masked?: string | null;
+  source: string;
+};
+
 export type StockBasicInfoRefreshResult = {
   source: string;
   total: number;
@@ -617,6 +626,22 @@ export function lookupStock(query: string) {
 
 export function getConfigStatus() {
   return request<ConfigStatus>("/config/status");
+}
+
+export function getImportAiConfig() {
+  return request<ImportAiConfig>("/config/import-ai");
+}
+
+export function updateImportAiConfig(payload: {
+  base_url?: string | null;
+  model?: string | null;
+  api_key?: string | null;
+  clear_api_key?: boolean;
+}) {
+  return request<ImportAiConfig>("/config/import-ai", {
+    method: "PATCH",
+    body: JSON.stringify(payload)
+  });
 }
 
 export function updateTushareRtKConfig(enabled: boolean) {

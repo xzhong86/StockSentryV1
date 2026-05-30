@@ -1,13 +1,16 @@
-import { AlertTriangle, CheckCircle2, ImageUp, UploadCloud } from "lucide-react";
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { AlertTriangle, CheckCircle2, ImageUp, Save, Settings, UploadCloud, X } from "lucide-react";
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { PageHeader } from "../components/PageHeader";
 import {
   applyBrokerScreenshotImport,
+  getImportAiConfig,
   listPortfolioStocks,
   listStocks,
   recognizeBrokerScreenshot,
+  updateImportAiConfig,
   type BrokerScreenshotApplyResponse,
   type HoldingImportRow,
+  type ImportAiConfig,
   type PortfolioStock,
   type Stock,
   type TradeImportRow
@@ -21,6 +24,7 @@ type ImportState = {
   isRecognizing: boolean;
   isApplying: boolean;
   error: string | null;
+  recognizeDurationMs: number | null;
   brokerHint: string | null;
   warnings: string[];
   applyResult: BrokerScreenshotApplyResponse | null;
@@ -33,6 +37,7 @@ const emptyImportState: ImportState = {
   isRecognizing: false,
   isApplying: false,
   error: null,
+  recognizeDurationMs: null,
   brokerHint: null,
   warnings: [],
   applyResult: null
@@ -45,6 +50,13 @@ function formatPercent(value: number) {
 function toNumber(value: string) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function formatDuration(ms: number) {
+  if (ms < 1000) {
+    return `${ms} ms`;
+  }
+  return `${(ms / 1000).toFixed(1)} 秒`;
 }
 
 function getStockLabel(stock?: { name?: string | null; ts_code?: string | null; symbol?: string | null } | null) {
@@ -76,6 +88,7 @@ export function InfoImportPage() {
   const [trades, setTrades] = useState<TradeImportRow[]>([]);
   const [holdingState, setHoldingState] = useState<ImportState>(() => ({ ...emptyImportState, selectedRows: new Set() }));
   const [tradeState, setTradeState] = useState<ImportState>(() => ({ ...emptyImportState, selectedRows: new Set() }));
+  const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
 
   useEffect(() => {
     void listStocks().then(setStocks).catch(() => setStocks([]));
@@ -122,7 +135,8 @@ export function InfoImportPage() {
       brokerHint: null,
       warnings: [],
       applyResult: null,
-      error: null
+      error: null,
+      recognizeDurationMs: null
     });
   }
 
@@ -153,7 +167,9 @@ export function InfoImportPage() {
       updateImportState(importType, { error: "持仓截图请先填写所在券商" });
       return;
     }
-    updateImportState(importType, { isRecognizing: true, error: null, applyResult: null });
+    const startedAt = performance.now();
+    resetResult(importType);
+    updateImportState(importType, { isRecognizing: true, error: null, applyResult: null, recognizeDurationMs: null });
     try {
       const result = await recognizeBrokerScreenshot(
         importType,
@@ -176,7 +192,10 @@ export function InfoImportPage() {
     } catch (err) {
       updateImportState(importType, { error: err instanceof Error ? err.message : "截图识别失败" });
     } finally {
-      updateImportState(importType, { isRecognizing: false });
+      updateImportState(importType, {
+        isRecognizing: false,
+        recognizeDurationMs: Math.round(performance.now() - startedAt)
+      });
     }
   }
 
@@ -237,7 +256,21 @@ export function InfoImportPage() {
 
   return (
     <>
-      <PageHeader title="信息导入" eyebrow="从券商截图识别持仓与交易记录，确认后写入系统" />
+      <PageHeader
+        title="信息导入"
+        eyebrow="从券商截图识别持仓与交易记录，确认后写入系统"
+        rightSlot={(
+          <button
+            aria-label="导入模型设置"
+            className="icon-button"
+            onClick={() => setIsAiSettingsOpen(true)}
+            title="导入模型设置"
+            type="button"
+          >
+            <Settings size={18} />
+          </button>
+        )}
+      />
       <div className="import-tabs" role="tablist" aria-label="信息导入类型">
         <button
           className={activeTab === "holding" ? "active" : ""}
@@ -288,7 +321,7 @@ export function InfoImportPage() {
             }}
           />
         )}
-        {activeState.error ? <p className="error-text">{activeState.error}</p> : null}
+        <ImportRecognizeMessage error={activeState.error} durationMs={activeState.recognizeDurationMs} />
         <ImportPreview
           applyResult={activeState.applyResult}
           brokerLabel={activeTab === "holding" ? activeState.brokerHint || selectedBroker : activeState.brokerHint}
@@ -321,7 +354,137 @@ export function InfoImportPage() {
         {activeTab === "holding" ? renderHoldingTable(holdings, holdingState.selectedRows, toggleRow, updateHolding, selectedBroker) : null}
         {activeTab === "trade" ? renderTradeTable(trades, tradeState.selectedRows, toggleRow, updateTrade) : null}
       </section>
+      {isAiSettingsOpen ? <ImportAiSettingsDialog onClose={() => setIsAiSettingsOpen(false)} /> : null}
     </>
+  );
+}
+
+function ImportAiSettingsDialog({ onClose }: { onClose: () => void }) {
+  const [config, setConfig] = useState<ImportAiConfig | null>(null);
+  const [baseUrl, setBaseUrl] = useState("");
+  const [model, setModel] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [clearApiKey, setClearApiKey] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let ignore = false;
+    setIsLoading(true);
+    void getImportAiConfig()
+      .then((nextConfig) => {
+        if (ignore) {
+          return;
+        }
+        setConfig(nextConfig);
+        setBaseUrl(nextConfig.base_url ?? "");
+        setModel(nextConfig.model ?? "");
+      })
+      .catch((err) => {
+        if (!ignore) {
+          setError(err instanceof Error ? err.message : "读取模型设置失败");
+        }
+      })
+      .finally(() => {
+        if (!ignore) {
+          setIsLoading(false);
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsSaving(true);
+    setError(null);
+    try {
+      const nextConfig = await updateImportAiConfig({
+        base_url: baseUrl,
+        model,
+        api_key: clearApiKey ? null : apiKey.trim() || undefined,
+        clear_api_key: clearApiKey
+      });
+      setConfig(nextConfig);
+      setBaseUrl(nextConfig.base_url ?? "");
+      setModel(nextConfig.model ?? "");
+      setApiKey("");
+      setClearApiKey(false);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存模型设置失败");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <div className="dialog-backdrop" role="presentation">
+      <section className="stock-profile-dialog import-ai-settings-dialog" role="dialog" aria-modal="true" aria-label="导入模型设置">
+        <header className="dialog-header">
+          <div>
+            <h2>导入模型设置</h2>
+            <span>{config?.api_key_configured ? `API Key 已配置：${config.api_key_masked ?? "******"}` : "API Key 未配置"}</span>
+          </div>
+          <div className="dialog-header-actions">
+            <button aria-label="关闭" className="icon-button" onClick={onClose} title="关闭" type="button">
+              <X size={18} />
+            </button>
+          </div>
+        </header>
+        <form className="import-ai-settings-form" onSubmit={(event) => void handleSubmit(event)}>
+          {error ? <p className="error-text dialog-error">{error}</p> : null}
+          <label>
+            API URL
+            <input
+              disabled={isLoading || isSaving}
+              placeholder="https://api.openai.com/v1"
+              value={baseUrl}
+              onChange={(event) => setBaseUrl(event.target.value)}
+            />
+          </label>
+          <label>
+            Model
+            <input
+              disabled={isLoading || isSaving}
+              placeholder="gpt-4.1-mini"
+              value={model}
+              onChange={(event) => setModel(event.target.value)}
+            />
+          </label>
+          <label>
+            API Key
+            <input
+              disabled={isLoading || isSaving || clearApiKey}
+              placeholder={config?.api_key_configured ? "留空则保留当前 Key" : "输入 API Key"}
+              type="password"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+            />
+          </label>
+          <label className="inline-checkbox import-ai-clear-key">
+            <input
+              checked={clearApiKey}
+              disabled={isLoading || isSaving || !config?.api_key_saved}
+              onChange={(event) => setClearApiKey(event.target.checked)}
+              type="checkbox"
+            />
+            清空已保存的 API Key
+          </label>
+          <div className="dialog-actions">
+            <button className="secondary-button" disabled={isSaving} onClick={onClose} type="button">
+              取消
+            </button>
+            <button className="primary-button dialog-save-button" disabled={isLoading || isSaving} type="submit">
+              <Save size={16} />
+              {isSaving ? "保存中" : "保存"}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
   );
 }
 
@@ -473,6 +636,21 @@ function ImportPreview({
       </div>
     </div>
   );
+}
+
+function ImportRecognizeMessage({ error, durationMs }: { error: string | null; durationMs: number | null }) {
+  if (error) {
+    return (
+      <p className="error-text">
+        {error}
+        {durationMs != null ? `，耗时 ${formatDuration(durationMs)}` : ""}
+      </p>
+    );
+  }
+  if (durationMs == null) {
+    return null;
+  }
+  return <p className="import-recognize-meta">识别完成，耗时 {formatDuration(durationMs)}</p>;
 }
 
 function renderHoldingTable(
