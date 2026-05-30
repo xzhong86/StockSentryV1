@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, ImageUp, Save, Settings, UploadCloud, X } from "lucide-react";
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent } from "react";
 import { PageHeader } from "../components/PageHeader";
 import {
   applyBrokerScreenshotImport,
@@ -17,9 +17,16 @@ import {
 } from "../services/api";
 
 type ImportType = "holding" | "trade";
+type CropBounds = {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+};
 type ImportState = {
   file: File | null;
   previewUrl: string | null;
+  cropBounds: CropBounds;
   selectedRows: Set<string>;
   isRecognizing: boolean;
   isApplying: boolean;
@@ -33,6 +40,7 @@ type ImportState = {
 const emptyImportState: ImportState = {
   file: null,
   previewUrl: null,
+  cropBounds: { left: 0, top: 0, right: 1, bottom: 1 },
   selectedRows: new Set(),
   isRecognizing: false,
   isApplying: false,
@@ -57,6 +65,47 @@ function formatDuration(ms: number) {
     return `${ms} ms`;
   }
   return `${(ms / 1000).toFixed(1)} 秒`;
+}
+
+function revokePreviewUrls(state: ImportState) {
+  if (state.previewUrl) {
+    URL.revokeObjectURL(state.previewUrl);
+  }
+}
+
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("图片加载失败"));
+    image.src = src;
+  });
+}
+
+function isFullImageBounds(bounds: CropBounds) {
+  return bounds.left === 0 && bounds.top === 0 && bounds.right === 1 && bounds.bottom === 1;
+}
+
+async function cropImageFile(file: File, previewUrl: string, bounds: CropBounds) {
+  const image = await loadImage(previewUrl);
+  const canvas = document.createElement("canvas");
+  const sourceX = Math.round(bounds.left * image.naturalWidth);
+  const sourceY = Math.round(bounds.top * image.naturalHeight);
+  const sourceWidth = Math.max(1, Math.round((bounds.right - bounds.left) * image.naturalWidth));
+  const sourceHeight = Math.max(1, Math.round((bounds.bottom - bounds.top) * image.naturalHeight));
+  canvas.width = sourceWidth;
+  canvas.height = sourceHeight;
+  const context = canvas.getContext("2d");
+  if (!context) {
+    throw new Error("无法创建图片画布");
+  }
+  context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, sourceWidth, sourceHeight);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, file.type || "image/png"));
+  if (!blob) {
+    throw new Error("图片截取失败");
+  }
+  const extension = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : ".png";
+  return new File([blob], `${file.name.replace(/\.[^.]+$/, "")}-crop${extension}`, { type: blob.type || file.type });
 }
 
 function getStockLabel(stock?: { name?: string | null; ts_code?: string | null; symbol?: string | null } | null) {
@@ -89,20 +138,26 @@ export function InfoImportPage() {
   const [holdingState, setHoldingState] = useState<ImportState>(() => ({ ...emptyImportState, selectedRows: new Set() }));
   const [tradeState, setTradeState] = useState<ImportState>(() => ({ ...emptyImportState, selectedRows: new Set() }));
   const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
+  const holdingStateRef = useRef(holdingState);
+  const tradeStateRef = useRef(tradeState);
 
   useEffect(() => {
     void listStocks().then(setStocks).catch(() => setStocks([]));
     void listPortfolioStocks(false).then(setPortfolioStocks).catch(() => setPortfolioStocks([]));
   }, []);
 
+  useEffect(() => {
+    holdingStateRef.current = holdingState;
+  }, [holdingState]);
+
+  useEffect(() => {
+    tradeStateRef.current = tradeState;
+  }, [tradeState]);
+
   useEffect(() => () => {
-    if (holdingState.previewUrl) {
-      URL.revokeObjectURL(holdingState.previewUrl);
-    }
-    if (tradeState.previewUrl) {
-      URL.revokeObjectURL(tradeState.previewUrl);
-    }
-  }, [holdingState.previewUrl, tradeState.previewUrl]);
+    revokePreviewUrls(holdingStateRef.current);
+    revokePreviewUrls(tradeStateRef.current);
+  }, []);
 
   const activeRows = activeTab === "holding" ? holdings : trades;
   const activeState = activeTab === "holding" ? holdingState : tradeState;
@@ -143,12 +198,12 @@ export function InfoImportPage() {
   function handleFileChange(importType: ImportType, event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0] ?? null;
     const current = importType === "holding" ? holdingState : tradeState;
-    if (current.previewUrl) {
-      URL.revokeObjectURL(current.previewUrl);
-    }
+    revokePreviewUrls(current);
+    const previewUrl = file ? URL.createObjectURL(file) : null;
     updateImportState(importType, {
       file,
-      previewUrl: file ? URL.createObjectURL(file) : null
+      previewUrl,
+      cropBounds: { left: 0, top: 0, right: 1, bottom: 1 }
     });
     resetResult(importType);
   }
@@ -171,9 +226,12 @@ export function InfoImportPage() {
     resetResult(importType);
     updateImportState(importType, { isRecognizing: true, error: null, applyResult: null, recognizeDurationMs: null });
     try {
+      const recognitionFile = state.previewUrl && !isFullImageBounds(state.cropBounds)
+        ? await cropImageFile(state.file, state.previewUrl, state.cropBounds)
+        : state.file;
       const result = await recognizeBrokerScreenshot(
         importType,
-        state.file,
+        recognitionFile,
         selectedStockId,
         importType === "holding" ? selectedBroker || null : null
       );
@@ -325,9 +383,14 @@ export function InfoImportPage() {
         <ImportPreview
           applyResult={activeState.applyResult}
           brokerLabel={activeTab === "holding" ? activeState.brokerHint || selectedBroker : activeState.brokerHint}
+          cropBounds={activeState.cropBounds}
           previewUrl={activeState.previewUrl}
           rowCount={activeRows.length}
           selectedCount={selectedCount}
+          onCropBoundsChange={(cropBounds) => {
+            updateImportState(activeTab, { cropBounds, error: null });
+            resetResult(activeTab);
+          }}
         />
         {[...activeState.warnings, ...activeRows.flatMap((row) => row.warnings)].length ? (
           <div className="import-warning-list">
@@ -592,21 +655,104 @@ function TradeImportControls({
 function ImportPreview({
   applyResult,
   brokerLabel,
+  cropBounds,
+  onCropBoundsChange,
   previewUrl,
   rowCount,
   selectedCount
 }: {
   applyResult: BrokerScreenshotApplyResponse | null;
   brokerLabel?: string | null;
+  cropBounds: CropBounds;
+  onCropBoundsChange: (bounds: CropBounds) => void;
   previewUrl: string | null;
   rowCount: number;
   selectedCount: number;
 }) {
+  const [activeEdge, setActiveEdge] = useState<keyof CropBounds | null>(null);
+  const minSize = 0.04;
+
+  function getPointerPosition(event: PointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return {
+      x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
+      y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height))
+    };
+  }
+
+  function updateEdge(edge: keyof CropBounds, position: { x: number; y: number }) {
+    const nextBounds = { ...cropBounds };
+    if (edge === "left") {
+      nextBounds.left = Math.min(position.x, cropBounds.right - minSize);
+    } else if (edge === "right") {
+      nextBounds.right = Math.max(position.x, cropBounds.left + minSize);
+    } else if (edge === "top") {
+      nextBounds.top = Math.min(position.y, cropBounds.bottom - minSize);
+    } else {
+      nextBounds.bottom = Math.max(position.y, cropBounds.top + minSize);
+    }
+    onCropBoundsChange({
+      left: Math.max(0, nextBounds.left),
+      top: Math.max(0, nextBounds.top),
+      right: Math.min(1, nextBounds.right),
+      bottom: Math.min(1, nextBounds.bottom)
+    });
+  }
+
+  function startBoundaryDrag(edge: keyof CropBounds, event: PointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    setActiveEdge(edge);
+    event.currentTarget.parentElement?.setPointerCapture(event.pointerId);
+  }
+
+  function handleBoundaryPointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (!activeEdge) {
+      return;
+    }
+    updateEdge(activeEdge, getPointerPosition(event));
+  }
+
+  function handleBoundaryPointerUp(event: PointerEvent<HTMLDivElement>) {
+    if (activeEdge) {
+      setActiveEdge(null);
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
   return (
     <div className="import-preview-grid">
       <div className="import-image-preview">
         {previewUrl ? (
-          <img alt="待识别截图预览" src={previewUrl} />
+          <div className="import-boundary-workspace">
+            <div
+              className="import-boundary-frame"
+              onPointerMove={handleBoundaryPointerMove}
+              onPointerUp={handleBoundaryPointerUp}
+            >
+              <img alt="待识别截图预览" draggable={false} src={previewUrl} />
+              <div
+                className="import-boundary-selection"
+                style={{
+                  left: `${cropBounds.left * 100}%`,
+                  top: `${cropBounds.top * 100}%`,
+                  width: `${(cropBounds.right - cropBounds.left) * 100}%`,
+                  height: `${(cropBounds.bottom - cropBounds.top) * 100}%`
+                }}
+              />
+              {(["left", "right", "top", "bottom"] as Array<keyof CropBounds>).map((edge) => (
+                <button
+                  aria-label={`${edge} 边界`}
+                  className={`import-boundary-line ${edge}`}
+                  key={edge}
+                  onPointerDown={(event) => startBoundaryDrag(edge, event)}
+                  style={edge === "left" || edge === "right"
+                    ? { left: `${cropBounds[edge] * 100}%` }
+                    : { top: `${cropBounds[edge] * 100}%` }}
+                  type="button"
+                />
+              ))}
+            </div>
+          </div>
         ) : (
           <div>
             <UploadCloud size={28} />
