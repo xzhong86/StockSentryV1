@@ -42,6 +42,14 @@ class MarketDataProvider(ABC):
     def get_stock_industry_classification(self, ts_codes: list[str]) -> list[dict[str, Any]]:
         raise NotImplementedError
 
+    def get_index_basic(self, ts_code: str) -> list[dict[str, Any]]:
+        raise NotImplementedError
+
+    def get_index_weekly_quotes(
+        self, ts_code: str, start_date: date | None = None, end_date: date | None = None
+    ) -> list[dict[str, Any]]:
+        raise NotImplementedError
+
     def get_trade_calendar(self, start_date: date, end_date: date) -> list[dict[str, Any]]:
         raise NotImplementedError
 

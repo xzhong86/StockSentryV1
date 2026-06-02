@@ -16,6 +16,8 @@ from app.schemas.stocks import (
     HoldingRead,
     HoldingHistoryRead,
     FinancialTrendPoint,
+    IndustryIndexBasic,
+    IndustryIndexTrendResponse,
     KlinePoint,
     StockBasicInfoRefreshResponse,
     StockCandidate,
@@ -428,6 +430,40 @@ def get_stock_history(
         stock=stock,
         period=period,
         source=provider_result["source"],
+        points=points,
+    )
+
+
+@router.get("/industry-index/{index_code}/trend", response_model=IndustryIndexTrendResponse)
+def get_industry_index_trend(
+    index_code: str,
+    current_user: User = Depends(get_current_user),
+):
+    del current_user
+    normalized_code = index_code.strip().upper()
+    if not normalized_code:
+        raise HTTPException(status_code=422, detail="index_code is required")
+
+    today = date.today()
+    start_date = today - timedelta(days=730)
+
+    basic_result = provider_manager.call("get_index_basic", normalized_code)
+    basic_record = _normalize_index_basic_record(
+        basic_result["data"][0] if basic_result["data"] else {"ts_code": normalized_code}
+    )
+
+    weekly_result = provider_manager.call(
+        "get_index_weekly_quotes",
+        normalized_code,
+        start_date=start_date,
+        end_date=today,
+    )
+    points = _normalize_kline_records(weekly_result["data"])
+
+    return IndustryIndexTrendResponse(
+        index=IndustryIndexBasic(**basic_record),
+        period="weekly",
+        source=_join_sources(basic_result["source"], weekly_result["source"]),
         points=points,
     )
 
@@ -1269,6 +1305,24 @@ def _normalize_sw_industry_record(record: dict[str, Any]) -> dict[str, Any]:
         "sw_l2_name": _clean_optional(record.get("sw_l2_name") or record.get("l2_name")),
         "sw_l3_code": _clean_optional(record.get("sw_l3_code") or record.get("l3_code")),
         "sw_l3_name": _clean_optional(record.get("sw_l3_name") or record.get("l3_name")),
+    }
+
+
+def _normalize_index_basic_record(record: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "ts_code": str(record.get("ts_code") or "").strip().upper(),
+        "name": _clean_optional(record.get("name")),
+        "fullname": _clean_optional(record.get("fullname")),
+        "market": _clean_optional(record.get("market")),
+        "publisher": _clean_optional(record.get("publisher")),
+        "index_type": _clean_optional(record.get("index_type")),
+        "category": _clean_optional(record.get("category")),
+        "base_date": _parse_date(record.get("base_date")),
+        "base_point": _to_float(record.get("base_point")),
+        "list_date": _parse_date(record.get("list_date")),
+        "weight_rule": _clean_optional(record.get("weight_rule")),
+        "desc": _clean_optional(record.get("desc")),
+        "exp_date": _parse_date(record.get("exp_date")),
     }
 
 

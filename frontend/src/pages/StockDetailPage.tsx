@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, FilePenLine } from "lucide-react";
 import {
   Bar,
@@ -13,6 +13,7 @@ import {
   YAxis
 } from "recharts";
 import { PageHeader } from "../components/PageHeader";
+import { IndustryTrendDialog } from "../components/IndustryTrendDialog";
 import { StockProfileDialog } from "../components/StockProfileDialog";
 import {
   refreshStockBasicInfo,
@@ -147,15 +148,36 @@ function MetricItem({
   label,
   value,
   tone,
-  className
+  className,
+  onClick,
+  title
 }: {
   label: string;
   value: string;
   tone?: "up" | "down";
   className?: string;
+  onClick?: () => void;
+  title?: string;
 }) {
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (!onClick) {
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onClick();
+    }
+  }
+
   return (
-    <div className={className}>
+    <div
+      className={[className, onClick ? "metric-action-card" : ""].filter(Boolean).join(" ")}
+      onClick={onClick}
+      onKeyDown={handleKeyDown}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      title={title}
+    >
       <dt>{label}</dt>
       <dd className={tone}>{value}</dd>
     </div>
@@ -630,6 +652,7 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
   const [isRefreshingBasicInfo, setIsRefreshingBasicInfo] = useState(false);
   const [basicInfoRefreshResult, setBasicInfoRefreshResult] = useState<StockBasicInfoRefreshResult | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [industryTrendIndexCode, setIndustryTrendIndexCode] = useState<string | null>(null);
   const basicInfoRef = useRef<HTMLElement | null>(null);
 
   async function loadStockList() {
@@ -860,6 +883,7 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
         ? "up"
         : "down";
   const swIndustry = formatSwIndustry(stock);
+  const swIndustryIndexCode = stock?.sw_l3_code || stock?.sw_l2_code || null;
 
   return (
     <>
@@ -977,7 +1001,12 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
                     label="营收 TTM（净利润 TTM）"
                     value={`${formatMarketValue(stock.revenue_ttm)}（${formatMarketValue(stock.net_income_ttm)}）`}
                   />
-                  <MetricItem label="申万行业" value={swIndustry} />
+                  <MetricItem
+                    label="申万行业"
+                    value={swIndustry}
+                    onClick={swIndustryIndexCode ? () => setIndustryTrendIndexCode(swIndustryIndexCode) : undefined}
+                    title={swIndustryIndexCode ? `查看 ${swIndustryIndexCode} 行业走势` : undefined}
+                  />
                   <MetricItem
                     label="每股收益 TTM / 每股净资产"
                     value={joinPair(
@@ -1044,6 +1073,11 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
         </div>
       </section>
       <StockProfileDialog stock={isProfileOpen ? stock ?? null : null} onClose={() => setIsProfileOpen(false)} />
+      <IndustryTrendDialog
+        indexCode={industryTrendIndexCode}
+        fallbackName={swIndustry}
+        onClose={() => setIndustryTrendIndexCode(null)}
+      />
     </>
   );
 }

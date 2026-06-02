@@ -126,6 +126,29 @@ class StockHistoryResponse(SQLModel):
     points: list[KlinePoint]
 
 
+class IndustryIndexBasic(SQLModel):
+    ts_code: str
+    name: str | None = None
+    fullname: str | None = None
+    market: str | None = None
+    publisher: str | None = None
+    index_type: str | None = None
+    category: str | None = None
+    base_date: date | None = None
+    base_point: float | None = None
+    list_date: date | None = None
+    weight_rule: str | None = None
+    desc: str | None = None
+    exp_date: date | None = None
+
+
+class IndustryIndexTrendResponse(SQLModel):
+    index: IndustryIndexBasic
+    period: str
+    source: str
+    points: list[KlinePoint]
+
+
 class PriceDistributionBin(SQLModel):
     index: int
     price_start: float

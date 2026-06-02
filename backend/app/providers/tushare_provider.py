@@ -122,6 +122,24 @@ SW_INDUSTRY_FIELDS = ",".join(
     ]
 )
 
+INDEX_BASIC_FIELDS = ",".join(
+    [
+        "ts_code",
+        "name",
+        "fullname",
+        "market",
+        "publisher",
+        "index_type",
+        "category",
+        "base_date",
+        "base_point",
+        "list_date",
+        "weight_rule",
+        "desc",
+        "exp_date",
+    ]
+)
+
 
 def _fmt_date(value: date | None) -> str | None:
     return value.strftime("%Y%m%d") if value else None
@@ -192,6 +210,23 @@ class TushareProvider(MarketDataProvider):
             if ts_code in merged_index
         ]
 
+    def get_index_basic(self, ts_code: str) -> list[dict[str, Any]]:
+        normalized_code = ts_code.strip().upper()
+        if not normalized_code:
+            return []
+
+        frame = self.pro.index_basic(
+            market="SW",
+            fields=INDEX_BASIC_FIELDS,
+        )
+        frame = frame.where(frame.notna(), None)
+        records = [_clean_record(record) for record in frame.to_dict("records")]
+        return [
+            record
+            for record in records
+            if str(record.get("ts_code") or "").strip().upper() == normalized_code
+        ]
+
     def get_daily_quotes(
         self, ts_code: str, start_date: date | None = None, end_date: date | None = None
     ) -> list[dict[str, Any]]:
@@ -206,6 +241,16 @@ class TushareProvider(MarketDataProvider):
         self, ts_code: str, start_date: date | None = None, end_date: date | None = None
     ) -> list[dict[str, Any]]:
         frame = self.pro.weekly(
+            ts_code=ts_code,
+            start_date=_fmt_date(start_date),
+            end_date=_fmt_date(end_date),
+        )
+        return frame.to_dict("records")
+
+    def get_index_weekly_quotes(
+        self, ts_code: str, start_date: date | None = None, end_date: date | None = None
+    ) -> list[dict[str, Any]]:
+        frame = self.pro.index_weekly(
             ts_code=ts_code,
             start_date=_fmt_date(start_date),
             end_date=_fmt_date(end_date),

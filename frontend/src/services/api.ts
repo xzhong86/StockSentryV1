@@ -50,6 +50,29 @@ export type StockHistory = {
   points: KlinePoint[];
 };
 
+export type IndustryIndexBasic = {
+  ts_code: string;
+  name?: string | null;
+  fullname?: string | null;
+  market?: string | null;
+  publisher?: string | null;
+  index_type?: string | null;
+  category?: string | null;
+  base_date?: string | null;
+  base_point?: number | null;
+  list_date?: string | null;
+  weight_rule?: string | null;
+  desc?: string | null;
+  exp_date?: string | null;
+};
+
+export type IndustryIndexTrend = {
+  index: IndustryIndexBasic;
+  period: "weekly";
+  source: string;
+  points: KlinePoint[];
+};
+
 export type PriceDistributionBin = {
   index: number;
   price_start: number;
@@ -562,6 +585,10 @@ export function getStock(stockId: number) {
 
 export function getStockHistory(stockId: number, period: "daily" | "weekly" | "monthly") {
   return request<StockHistory>(`/stocks/${stockId}/history?period=${period}`);
+}
+
+export function getIndustryIndexTrend(indexCode: string) {
+  return request<IndustryIndexTrend>(`/stocks/industry-index/${encodeURIComponent(indexCode)}/trend`);
 }
 
 export function getStockPriceDistribution(stockId: number, days = 183, bins = 100) {

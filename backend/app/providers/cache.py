@@ -11,6 +11,7 @@ QUOTE_METHOD_PERIODS = {
     "get_daily_quotes": "daily",
     "get_weekly_quotes": "weekly",
     "get_monthly_quotes": "monthly",
+    "get_index_weekly_quotes": "weekly",
 }
 FINANCIAL_CACHE_TTL = timedelta(hours=24)
 

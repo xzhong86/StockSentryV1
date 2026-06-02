@@ -131,6 +131,50 @@ def test_weekly_quote_cache_reuses_fresh_fetch_within_same_week(tmp_path):
     assert cached is not None
 
 
+def test_provider_manager_caches_index_weekly_quotes(tmp_path):
+    class FakeProvider:
+        name = "fake"
+
+        def __init__(self):
+            self.calls = 0
+
+        def get_index_weekly_quotes(self, ts_code, start_date=None, end_date=None):
+            self.calls += 1
+            return [
+                {
+                    "ts_code": ts_code,
+                    "trade_date": start_date.strftime("%Y%m%d"),
+                    "open": 1000,
+                    "high": 1010,
+                    "low": 990,
+                    "close": 1005,
+                }
+            ]
+
+    provider = FakeProvider()
+    manager = ProviderManager(providers=[provider])
+    manager.cache = MarketDataCache(str(tmp_path / "market_cache.sqlite3"))
+
+    first = manager.call(
+        "get_index_weekly_quotes",
+        "851911.SI",
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 5, 29),
+    )
+    second = manager.call(
+        "get_index_weekly_quotes",
+        "851911.SI",
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 5, 29),
+    )
+
+    assert QUOTE_METHOD_PERIODS["get_index_weekly_quotes"] == "weekly"
+    assert provider.calls == 1
+    assert first["source"] == "fake+cache"
+    assert second["source"] == "cache"
+    assert second["data"] == [{**first["data"][0], "source": "fake"}]
+
+
 def test_monthly_quote_cache_reuses_fresh_fetch_within_same_month(tmp_path):
     cache = MarketDataCache(str(tmp_path / "market_cache.sqlite3"))
     today = date.today()

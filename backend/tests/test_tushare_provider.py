@@ -10,6 +10,7 @@ from app.providers.tushare_provider import (
     DAILY_BASIC_FIELDS,
     FINA_INDICATOR_FIELDS,
     INCOME_FIELDS,
+    INDEX_BASIC_FIELDS,
     STOCK_BASIC_FIELDS,
     SW_INDUSTRY_FIELDS,
     TushareProvider,
@@ -120,6 +121,53 @@ def test_sw_industry_requests_classification_fields():
         "ts_code",
     }:
         assert field in SW_INDUSTRY_FIELDS
+
+
+def test_index_basic_requests_sw_index_fields():
+    for field in {
+        "ts_code",
+        "name",
+        "fullname",
+        "market",
+        "publisher",
+        "index_type",
+        "category",
+        "base_date",
+        "base_point",
+        "list_date",
+    }:
+        assert field in INDEX_BASIC_FIELDS
+
+
+def test_index_basic_filters_requested_sw_code(tmp_path):
+    class FakeFrame:
+        def notna(self):
+            return True
+
+        def where(self, *_args, **_kwargs):
+            return self
+
+        def to_dict(self, _orient):
+            return [
+                {"ts_code": "801001.SI", "name": "申万一级"},
+                {"ts_code": "851911.SI", "name": "股份制银行"},
+            ]
+
+    class FakePro:
+        def __init__(self):
+            self.calls = []
+
+        def index_basic(self, **kwargs):
+            self.calls.append(kwargs)
+            return FakeFrame()
+
+    provider = _provider_with_cache(tmp_path / "stock_basic.json")
+    provider._pro = FakePro()
+
+    assert provider.get_index_basic("851911.SI") == [
+        {"ts_code": "851911.SI", "name": "股份制银行"}
+    ]
+    assert provider._pro.calls == [{"market": "SW", "fields": INDEX_BASIC_FIELDS}]
 
 
 def test_sw_industry_uses_fresh_cache_for_all_requested_codes(tmp_path):
