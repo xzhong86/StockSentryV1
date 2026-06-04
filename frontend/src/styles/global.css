@@ -2062,6 +2062,18 @@ td span {
   background: #8f5a3c;
 }
 
+.swatch.valuation-primary {
+  background: #245c45;
+}
+
+.swatch.valuation-secondary {
+  background: #4b7c9e;
+}
+
+.swatch.valuation-percent {
+  background: #b85b38;
+}
+
 .price-distribution-header-tools {
   display: inline-flex;
   align-items: center;
@@ -2319,6 +2331,50 @@ textarea {
 
 .industry-kline-chart {
   height: 300px;
+}
+
+.valuation-dialog {
+  width: min(920px, 100%);
+}
+
+.valuation-content {
+  gap: 14px;
+}
+
+.valuation-chart-panel {
+  padding: 14px;
+}
+
+.valuation-tools {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.valuation-tools span {
+  white-space: nowrap;
+}
+
+.valuation-chart {
+  height: 380px;
+}
+
+.valuation-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 10px;
+  color: #4d584e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.valuation-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .monitor-snapshot-content {

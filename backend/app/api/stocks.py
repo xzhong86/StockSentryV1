@@ -34,6 +34,8 @@ from app.schemas.stocks import (
     StockQuote,
     StockRead,
     StockSnapshotResponse,
+    StockValuationPoint,
+    StockValuationResponse,
     TradeRecordCreate,
     TradeRecordRead,
     PriceDistributionBin,
@@ -530,6 +532,31 @@ def get_stock_financials(
         start_period=start_period,
         end_period=end_period,
         points=points,
+    )
+
+
+@router.get("/{stock_id}/valuation", response_model=StockValuationResponse)
+def get_stock_valuation(
+    stock_id: int,
+    days: int = Query(default=183, ge=30, le=370),
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stock = _get_user_stock(session, stock_id, current_user.id)
+    end_date = date.today()
+    start_date = end_date - timedelta(days=days)
+    provider_result = provider_manager.call(
+        "get_stock_daily_basic",
+        [stock.ts_code],
+        start_date=start_date,
+        end_date=end_date,
+    )
+    return StockValuationResponse(
+        stock=stock,
+        source=provider_result["source"],
+        start_date=start_date,
+        end_date=end_date,
+        points=_normalize_valuation_records(provider_result["data"]),
     )
 
 
@@ -1360,6 +1387,26 @@ def _fetch_daily_basic_index(ts_codes: list[str]) -> dict[str, Any]:
         if existing is None or str(record.get("trade_date") or "") > str(existing.get("trade_date") or ""):
             index[ts_code] = record
     return {"source": result["source"], "index": index, "errors": result["errors"]}
+
+
+def _normalize_valuation_records(records: list[dict[str, Any]]) -> list[StockValuationPoint]:
+    points: list[StockValuationPoint] = []
+    for record in records:
+        trade_date = _parse_date(record.get("trade_date"))
+        if trade_date is None:
+            continue
+        points.append(
+            StockValuationPoint(
+                trade_date=trade_date,
+                pe_ttm=_to_float(record.get("pe_ttm")),
+                pb=_to_float(record.get("pb")),
+                dv_ttm=_to_float(record.get("dv_ttm")),
+                pe=_to_float(record.get("pe")),
+                ps=_to_float(record.get("ps")),
+                dv_ratio=_to_float(record.get("dv_ratio")),
+            )
+        )
+    return sorted(points, key=lambda point: point.trade_date)
 
 
 def _apply_stock_fundamentals(stock: Stock, daily_basic: dict[str, Any]) -> bool:

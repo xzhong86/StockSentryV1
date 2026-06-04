@@ -199,6 +199,24 @@ class StockFinancialTrendResponse(SQLModel):
     points: list[FinancialTrendPoint]
 
 
+class StockValuationPoint(SQLModel):
+    trade_date: date
+    pe_ttm: float | None = None
+    pb: float | None = None
+    dv_ttm: float | None = None
+    pe: float | None = None
+    ps: float | None = None
+    dv_ratio: float | None = None
+
+
+class StockValuationResponse(SQLModel):
+    stock: StockRead
+    source: str
+    start_date: date
+    end_date: date
+    points: list[StockValuationPoint]
+
+
 class StockQuote(SQLModel):
     price: float | None = None
     change: float | None = None

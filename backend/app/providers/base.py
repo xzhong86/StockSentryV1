@@ -30,7 +30,11 @@ class MarketDataProvider(ABC):
         raise NotImplementedError
 
     def get_stock_daily_basic(
-        self, ts_codes: list[str], trade_date: date | None = None
+        self,
+        ts_codes: list[str],
+        trade_date: date | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
     ) -> list[dict[str, Any]]:
         raise NotImplementedError
 

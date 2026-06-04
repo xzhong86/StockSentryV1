@@ -144,8 +144,13 @@ class AkShareProvider(MarketDataProvider):
         return datetime.now(MARKET_TIMEZONE)
 
     def get_stock_daily_basic(
-        self, ts_codes: list[str], trade_date: date | None = None
+        self,
+        ts_codes: list[str],
+        trade_date: date | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
     ) -> list[dict[str, Any]]:
+        del ts_codes, trade_date, start_date, end_date
         raise NotImplementedError("AkShare daily basic adapter is not configured yet")
 
     def get_trade_calendar(self, start_date: date, end_date: date) -> list[dict[str, Any]]:

@@ -99,8 +99,11 @@ class ProviderManager:
         if trade_date is not None:
             return self._call_provider("get_stock_daily_basic", *args, **kwargs)
 
-        end_date = date.today()
-        start_date = end_date - timedelta(days=DAILY_BASIC_CACHE_LOOKBACK_DAYS)
+        end_date = kwargs.get("end_date") or date.today()
+        start_date = kwargs.get("start_date") or (end_date - timedelta(days=DAILY_BASIC_CACHE_LOOKBACK_DAYS))
+        if not isinstance(start_date, date) or not isinstance(end_date, date):
+            return self._call_provider("get_stock_daily_basic", *args, **kwargs)
+
         cached = self.cache.get_daily_basic(ts_codes, start_date, end_date)
         if cached is not None:
             return {"source": "cache", "data": cached, "errors": []}

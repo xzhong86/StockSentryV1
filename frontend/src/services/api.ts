@@ -123,6 +123,24 @@ export type StockFinancialTrend = {
   points: FinancialTrendPoint[];
 };
 
+export type StockValuationPoint = {
+  trade_date: string;
+  pe_ttm?: number | null;
+  pb?: number | null;
+  dv_ttm?: number | null;
+  pe?: number | null;
+  ps?: number | null;
+  dv_ratio?: number | null;
+};
+
+export type StockValuation = {
+  stock: Stock;
+  source: string;
+  start_date: string;
+  end_date: string;
+  points: StockValuationPoint[];
+};
+
 export type StockQuote = {
   price?: number | null;
   change?: number | null;
@@ -598,6 +616,11 @@ export function getStockPriceDistribution(stockId: number, days = 183, bins = 10
 
 export function getStockFinancialTrend(stockId: number) {
   return request<StockFinancialTrend>(`/stocks/${stockId}/financials`);
+}
+
+export function getStockValuation(stockId: number, days = 183) {
+  const params = new URLSearchParams({ days: String(days) });
+  return request<StockValuation>(`/stocks/${stockId}/valuation?${params.toString()}`);
 }
 
 export function getStockSnapshot(stockId: number, realtime = true) {

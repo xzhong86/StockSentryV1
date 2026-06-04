@@ -15,6 +15,7 @@ import {
 import { PageHeader } from "../components/PageHeader";
 import { IndustryTrendDialog } from "../components/IndustryTrendDialog";
 import { StockProfileDialog } from "../components/StockProfileDialog";
+import { StockValuationDialog } from "../components/StockValuationDialog";
 import {
   refreshStockBasicInfo,
   getStockSnapshot,
@@ -187,19 +188,22 @@ function MetricItem({
 function ValuationMetric({
   pe,
   pb,
-  dividendYield
+  dividendYield,
+  onClick
 }: {
   pe?: number | null;
   pb?: number | null;
   dividendYield?: number | null;
+  onClick?: () => void;
 }) {
   return (
-    <div className="valuation-metric">
-      <dt>市盈率 / 市净率 / 股息率</dt>
-      <dd>
-        {formatNumber(pe)} / {formatNumber(pb)} / {formatPercent(dividendYield)}
-      </dd>
-    </div>
+    <MetricItem
+      className="valuation-metric"
+      label="市盈率 / 市净率 / 股息率"
+      onClick={onClick}
+      title={onClick ? "查看股票估值信息" : undefined}
+      value={`${formatNumber(pe)} / ${formatNumber(pb)} / ${formatPercent(dividendYield)}`}
+    />
   );
 }
 
@@ -652,6 +656,7 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
   const [isRefreshingBasicInfo, setIsRefreshingBasicInfo] = useState(false);
   const [basicInfoRefreshResult, setBasicInfoRefreshResult] = useState<StockBasicInfoRefreshResult | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isValuationOpen, setIsValuationOpen] = useState(false);
   const [industryTrendIndexCode, setIndustryTrendIndexCode] = useState<string | null>(null);
   const basicInfoRef = useRef<HTMLElement | null>(null);
 
@@ -996,6 +1001,7 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
                     pe={activeSnapshot?.metrics.pe_ttm}
                     pb={activeSnapshot?.metrics.pb_ratio}
                     dividendYield={activeSnapshot?.metrics.dividend_yield}
+                    onClick={stock?.id ? () => setIsValuationOpen(true) : undefined}
                   />
                   <MetricItem
                     label="营收 TTM（净利润 TTM）"
@@ -1073,6 +1079,7 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
         </div>
       </section>
       <StockProfileDialog stock={isProfileOpen ? stock ?? null : null} onClose={() => setIsProfileOpen(false)} />
+      <StockValuationDialog stock={isValuationOpen ? stock ?? null : null} onClose={() => setIsValuationOpen(false)} />
       <IndustryTrendDialog
         indexCode={industryTrendIndexCode}
         fallbackName={swIndustry}

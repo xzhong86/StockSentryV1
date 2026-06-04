@@ -281,17 +281,21 @@ class TushareProvider(MarketDataProvider):
         return [_clean_record(record) for record in frame.to_dict("records")]
 
     def get_stock_daily_basic(
-        self, ts_codes: list[str], trade_date: date | None = None
+        self,
+        ts_codes: list[str],
+        trade_date: date | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
     ) -> list[dict[str, Any]]:
         records: list[dict[str, Any]] = []
-        end_date = date.today()
-        start_date = end_date - timedelta(days=45)
+        range_end_date = end_date or date.today()
+        range_start_date = start_date or (range_end_date - timedelta(days=45))
         for ts_code in ts_codes:
             frame = self.pro.daily_basic(
                 ts_code=ts_code,
                 trade_date=_fmt_date(trade_date),
-                start_date=None if trade_date else _fmt_date(start_date),
-                end_date=None if trade_date else _fmt_date(end_date),
+                start_date=None if trade_date else _fmt_date(range_start_date),
+                end_date=None if trade_date else _fmt_date(range_end_date),
                 fields=DAILY_BASIC_FIELDS,
             )
             frame = frame.where(frame.notna(), None)
