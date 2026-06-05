@@ -171,6 +171,22 @@ export type StockSnapshot = {
   metrics: StockDerivedMetrics;
 };
 
+export type Report = {
+  id: number;
+  user_id?: number | null;
+  report_type: string;
+  title: string;
+  summary?: string | null;
+  content_markdown: string;
+  content_html?: string | null;
+  ai_model?: string | null;
+  prompt_profile: Record<string, unknown>;
+  status: "generating" | "completed" | "failed";
+  generated_at: string;
+  sent_email: boolean;
+  sent_bark: boolean;
+};
+
 export type User = {
   id: number;
   username: string;
@@ -625,6 +641,23 @@ export function getStockValuation(stockId: number, days = 183) {
 
 export function getStockSnapshot(stockId: number, realtime = true) {
   return request<StockSnapshot>(`/stocks/${stockId}/snapshot?realtime=${realtime ? "true" : "false"}`);
+}
+
+export function listReports() {
+  return request<Report[]>("/reports");
+}
+
+export function createPreliminaryReport(stockId: number) {
+  return request<Report>("/reports/preliminary", {
+    method: "POST",
+    body: JSON.stringify({ stock_id: stockId })
+  });
+}
+
+export function deleteReport(reportId: number) {
+  return request<{ message: string }>(`/reports/${reportId}`, {
+    method: "DELETE"
+  });
 }
 
 export function getStockProfile(stockId: number) {

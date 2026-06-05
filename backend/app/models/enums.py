@@ -30,6 +30,7 @@ class ReportType(StrEnum):
     MIDDAY = "midday"
     POST_MARKET = "post_market"
     EVENT = "event"
+    STOCK_PRELIMINARY = "stock_preliminary"
 
 
 class ReportStatus(StrEnum):
