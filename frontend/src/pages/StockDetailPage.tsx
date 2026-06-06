@@ -889,6 +889,10 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
         : "down";
   const swIndustry = formatSwIndustry(stock);
   const swIndustryIndexCode = stock?.sw_l3_code || stock?.sw_l2_code || null;
+  const swIndustryFallbackIndexCode =
+    stock?.sw_l3_code && stock?.sw_l2_code && stock.sw_l3_code !== stock.sw_l2_code
+      ? stock.sw_l2_code
+      : null;
 
   return (
     <>
@@ -1082,6 +1086,7 @@ export function StockDetailPage({ basicInfoScrollRequest = 0, selectedStockId }:
       <StockValuationDialog stock={isValuationOpen ? stock ?? null : null} onClose={() => setIsValuationOpen(false)} />
       <IndustryTrendDialog
         indexCode={industryTrendIndexCode}
+        fallbackIndexCode={swIndustryFallbackIndexCode}
         fallbackName={swIndustry}
         onClose={() => setIndustryTrendIndexCode(null)}
       />

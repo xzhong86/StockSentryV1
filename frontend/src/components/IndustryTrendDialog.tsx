@@ -19,6 +19,7 @@ import {
 
 type IndustryTrendDialogProps = {
   indexCode: string | null;
+  fallbackIndexCode?: string | null;
   fallbackName?: string | null;
   onClose: () => void;
 };
@@ -85,7 +86,7 @@ function IndustryInfoGrid({ index }: { index: IndustryIndexBasic }) {
   );
 }
 
-export function IndustryTrendDialog({ indexCode, fallbackName, onClose }: IndustryTrendDialogProps) {
+export function IndustryTrendDialog({ indexCode, fallbackIndexCode, fallbackName, onClose }: IndustryTrendDialogProps) {
   const [trend, setTrend] = useState<IndustryIndexTrend | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -98,7 +99,14 @@ export function IndustryTrendDialog({ indexCode, fallbackName, onClose }: Indust
     setTrend(null);
     setError(null);
     setIsLoading(true);
+    const normalizedFallbackCode = fallbackIndexCode?.trim() || null;
     void getIndustryIndexTrend(indexCode)
+      .then((nextTrend) => {
+        if (nextTrend.points.length > 0 || !normalizedFallbackCode || normalizedFallbackCode === indexCode) {
+          return nextTrend;
+        }
+        return getIndustryIndexTrend(normalizedFallbackCode);
+      })
       .then((nextTrend) => {
         if (!isCancelled) {
           setTrend(nextTrend);
@@ -117,7 +125,7 @@ export function IndustryTrendDialog({ indexCode, fallbackName, onClose }: Indust
     return () => {
       isCancelled = true;
     };
-  }, [indexCode]);
+  }, [fallbackIndexCode, indexCode]);
 
   if (!indexCode) {
     return null;
@@ -125,6 +133,7 @@ export function IndustryTrendDialog({ indexCode, fallbackName, onClose }: Indust
 
   const index = trend?.index;
   const points = trend?.points ?? [];
+  const displayCode = index?.ts_code || indexCode;
   const title = index?.name || fallbackName || indexCode;
 
   return (
@@ -134,7 +143,7 @@ export function IndustryTrendDialog({ indexCode, fallbackName, onClose }: Indust
           <div>
             <h2>行业走势窗口</h2>
             <span>
-              {title} · {indexCode} · {isLoading ? "加载中" : trend ? `${trend.source} · ${points.length} 条` : error ? "加载失败" : "等待数据"}
+              {title} · {displayCode} · {isLoading ? "加载中" : trend ? `${trend.source} · ${points.length} 条` : error ? "加载失败" : "等待数据"}
             </span>
           </div>
           <button className="icon-button" onClick={onClose} title="关闭" type="button">
