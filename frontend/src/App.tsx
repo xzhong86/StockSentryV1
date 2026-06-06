@@ -105,7 +105,7 @@ export function App() {
             selectedStockId={selectedStockId}
           />
         ) : null}
-        {active === "portfolio" ? <PortfolioPage /> : null}
+        {active === "portfolio" ? <PortfolioPage onViewStock={viewStockDetail} /> : null}
         {active === "info-import" ? <InfoImportPage /> : null}
         {active === "reports" ? <ReportsPage /> : null}
         {active === "monitor" ? (

@@ -5,6 +5,9 @@ import { StockProfileDialog } from "../components/StockProfileDialog";
 import { listPortfolioStocks, type PortfolioStock } from "../services/api";
 
 type PortfolioSortKey = "profitLossPct" | "profitLoss" | "holdingAmount";
+type PortfolioPageProps = {
+  onViewStock?: (stockId: number) => void;
+};
 type PortfolioSummary = {
   totalAmount: number;
   totalProfitLoss: number;
@@ -80,7 +83,7 @@ function summarizePortfolio(stocks: PortfolioStock[]): PortfolioSummary {
   };
 }
 
-export function PortfolioPage() {
+export function PortfolioPage({ onViewStock }: PortfolioPageProps) {
   const [stocks, setStocks] = useState<PortfolioStock[]>([]);
   const [profileStock, setProfileStock] = useState<PortfolioStock | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -153,6 +156,14 @@ export function PortfolioPage() {
             >
               <FilePenLine size={15} />
               信息
+            </button>
+            <button
+              className="secondary-button table-action"
+              disabled={!stock.id}
+              onClick={() => stock.id && onViewStock?.(stock.id)}
+              type="button"
+            >
+              查看
             </button>
           </td>
         </tr>
